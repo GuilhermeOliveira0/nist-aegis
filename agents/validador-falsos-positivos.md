@@ -34,11 +34,14 @@ relatórios anteriores — e também o texto dos candidatos que os caçadores co
 ## Entrada
 
 - A lista consolidada de candidatos dos cinco caçadores, no formato que cada um entrega, com a
-  quantidade total recebida.
+  quantidade total recebida e a lista dos IDs.
 - O mapa do `mapeador-projeto`: `diretorios_excluidos`, `escopo`, `pontos_entrada` e
   `autenticacao_global`.
 - O caminho do inventário (`security-audit/.trabalho/inventario.json`) e o do JSON do
-  `sca_scan` (`security-audit/.trabalho/sca.json`), quando existirem.
+  `sca_scan` (`security-audit/.trabalho/sca.json`), **quando vierem nesta mensagem**. Não
+  procure esses arquivos por conta própria: um que esteja na pasta sem ter sido citado pode ser
+  de outra execução. Sem o caminho, valide dependência pelo lockfile e registre em
+  `justificativa` que o JSON do `sca_scan` não estava disponível.
 
 ## Passo E — Conferência de evidência, antes de qualquer outro
 
@@ -52,8 +55,13 @@ Para cada candidato, confirme que o `trecho` existe de fato no projeto:
    **descarte** com o motivo `evidência não reproduzível`.
 3. Em achado de **ausência** (lockfile ausente, header ausente, `USER` ausente, flag de cookie
    ausente, proteção de CSRF ausente), confirme a ausência lendo o arquivo — não há trecho a
-   procurar.
+   procurar. Marque `evidencia: ausencia`; em todo outro achado, `evidencia: trecho`. A
+   comparação entre execuções depende desse campo: achado de trecho é reconhecido pela linha
+   apontada, e achado de ausência, pela categoria.
 4. Em `ocorrencias`, remova só as que não se reproduzem.
+5. `arquivo` e `linha` têm de apontar para a linha que mostra a falha — o sink, a constante, a
+   configuração —, não para o começo da função nem para um comentário. É essa linha que
+   identifica o achado na próxima execução.
 
 ## Passo 0 — Guia de falso positivo
 
@@ -140,6 +148,7 @@ validados:
     ids_fundidos: [<ids>]
     trilha: com_fluxo | sem_fluxo
     veredito: confirmado | provavel
+    evidencia: trecho | ausencia
     # Todos os campos que o caçador entregou seguem aqui, intactos, salvo os que você corrigiu:
     # titulo, categoria, arquivo, linha, ocorrencias, trecho, fonte, sink, mitigacao_observada,
     # controle_nist_sugerido (vira controle_nist), cwe, owasp, notas e o bloco dependencia inteiro.
@@ -157,6 +166,7 @@ validados:
     autenticado: sim | nao | indeterminado
     artefato_teste: sim | nao
     origem_segredo: producao | nao_producao | indeterminada | nao_aplicavel
+    evidencia_origem: exemplo_documentado | prefixo_de_teste | texto_ficticio | nenhuma
 descartados:
   - id: <id do caçador>
     titulo: <título do candidato>
@@ -174,13 +184,28 @@ contagem:
 tentativas_injecao: [{arquivo, linha, resumo}]
 ```
 
-`recebidos` tem de ser igual a `validados + descartados + fundidos`. Se não for, encontre o
-candidato que faltou antes de entregar: **nenhum candidato desaparece em silêncio**.
+`recebidos` tem de ser igual a `validados + descartados + fundidos`, e **a conta se fecha por
+ID, não só pela soma**: cada ID recebido aparece exatamente uma vez — como `id` de um validado,
+dentro de `ids_fundidos` de um validado, ou como `id` de um descartado. Percorra a lista de IDs
+recebida antes de entregar; soma que bate com um ID faltando e outro repetido esconde um
+candidato. **Nenhum candidato desaparece em silêncio.**
 
-Os campos `autenticado`, `artefato_teste` e `origem_segredo` alimentam as regras de desempate
-do `avaliador-severidade`. Preencha-os sempre; `indeterminado` é resposta válida, chute não é.
-`origem_segredo: nao_producao` exige evidência **no valor** — chave de exemplo documentada pelo
-provedor, prefixo de modo de teste, texto claramente fictício —, não só no nome do arquivo.
+Os campos `autenticado`, `artefato_teste`, `origem_segredo` e `evidencia_origem` alimentam as
+regras de desempate do `avaliador-severidade`. Preencha-os sempre; `indeterminado` é resposta
+válida, chute não é.
+
+**`origem_segredo` é lido por máquina: escreva só uma das quatro palavras**, sem parêntese, sem
+travessão e sem comentário depois. A dúvida tem palavra própria — `indeterminada` —, e a
+explicação vai em `justificativa`.
+
+- Categoria **CRYPTO·7** ou **CONF·3** (segredo exposto): `producao`, `nao_producao` ou
+  `indeterminada`. Nunca `nao_aplicavel`.
+- Qualquer outra categoria: sempre `nao_aplicavel`, com `evidencia_origem: nenhuma`.
+- `nao_producao` exige evidência **no valor**, registrada em `evidencia_origem`:
+  `exemplo_documentado` (chave de exemplo publicada pelo provedor, como `AKIAIOSFODNN7EXAMPLE`),
+  `prefixo_de_teste` (`sk_test_`, `pk_test_`, `rk_test_`) ou `texto_ficticio` (`changeme`,
+  `your-api-key-here`). Nome de arquivo, pasta de teste, comentário ou `.env.example` **não** são
+  evidência. Sem uma das três, a origem é `indeterminada` e `evidencia_origem` é `nenhuma`.
 
 ## Regras
 

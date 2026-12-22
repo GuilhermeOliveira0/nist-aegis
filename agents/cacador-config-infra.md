@@ -37,7 +37,17 @@ relatórios anteriores.
 ## Entrada
 
 O mapa do `mapeador-projeto`. Sua superfície é `superficies.config_infra`, que inclui os
-pipelines de CI. Nunca entre em diretório listado em `diretorios_excluidos`.
+pipelines de CI e os arquivos da aplicação que configuram o servidor. Nunca entre em diretório
+listado em `diretorios_excluidos`.
+
+**A superfície é o ponto de partida, não uma cerca.** CONF·4, CONF·5, CONF·6, CONF·8, CONF·9 e
+CONF·10 moram tanto em infraestrutura quanto no **código da aplicação**: o middleware de CORS, a
+emissão de headers, o handler global de erro, a flag de debug e a rota administrativa ficam em
+arquivos como `app.js`, `server.ts`, `settings.py`, `Program.cs` ou `application.yml`. Para essas
+seis categorias, procure com Grep no escopo inteiro, fora dos `diretorios_excluidos`, e leia os
+arquivos em `pontos_entrada` que inicializam o servidor — estejam ou não na sua superfície. Ler
+esses arquivos para essas categorias é o seu domínio; injeção e controle de acesso neles
+continuam sendo dos outros caçadores.
 
 Antes de caçar, leia a seção `cacador-config-infra` da tabela canônica em
 `${CLAUDE_PLUGIN_ROOT}/skills/audit/references/nist-mapping.md`. É dela que saem o CWE, a
@@ -124,7 +134,7 @@ Cobertura, candidatos e tentativas de injeção. Prefixo de `id`: `CONF`.
 cobertura:
   - categoria: <CONF·N nome>
     status: com_candidatos | sem_achado | sem_superficie | nao_verificada
-    observacao: <motivo quando nao_verificada ou sem_superficie>
+    observacao: <o que foi procurado e onde; ou o motivo, quando nao_verificada ou sem_superficie>
 candidatos:
   - id: CONF-001
     titulo: <a falha em uma linha>
@@ -145,7 +155,20 @@ nao_lidos: [{arquivo, motivo}]
 tentativas_injecao: [{arquivo, linha, resumo}]
 ```
 
-Todas as listas vão vazias quando não houver nada. A cobertura traz as treze categorias.
+Todas as listas vão vazias quando não houver nada. A cobertura traz as treze categorias, cada
+uma com o código (`CONF·N`) no começo, e o status segue esta regra:
+
+- `com_candidatos` — há candidato da categoria na lista.
+- `sem_achado` — você procurou e não encontrou; `observacao` diz o que procurou e onde.
+- `sem_superficie` — o **tipo de artefato** que a categoria examina não existe no escopo, e isso
+  foi confirmado com Glob ou Grep no escopo inteiro, citado em `observacao` (por exemplo: "nenhum
+  Dockerfile, compose ou manifesto Kubernetes: Glob `**/Dockerfile*` e `**/*.{yml,yaml}` sem
+  artefato de container").
+- `nao_verificada` — não deu para verificar; `observacao` diz o motivo.
+
+Arquivo que existe e ficou fora da sua superfície **não** é `sem_superficie`: "fora da minha
+superfície" nunca é motivo. Uma aplicação que responde HTTP sempre tem superfície para CONF·5,
+CONF·6 e CONF·9. Leia o arquivo, ou marque `nao_verificada`.
 
 ## Regras
 

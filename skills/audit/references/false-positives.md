@@ -68,8 +68,8 @@ valor é placeholder, não credencial.
 (prefixo de provedor, comprimento e entropia compatíveis), host apontando para ambiente real,
 ou o mesmo valor aparecendo em código de produção. Nesse caso o candidato segue, e você registra
 em `origem_segredo` a sua leitura: `nao_producao` só com evidência de que o valor não é
-credencial viva (chave de exemplo documentada pelo provedor, prefixo de modo de teste, texto
-claramente fictício); na dúvida, `indeterminada`. Quem decide a severidade pela Regra 4 de
+credencial viva, registrada em `evidencia_origem` (`exemplo_documentado`, `prefixo_de_teste` ou
+`texto_ficticio`); na dúvida, `indeterminada`. Quem decide a severidade pela Regra 4 de
 [severity-rubric.md](severity-rubric.md) é o `avaliador-severidade`.
 
 ---

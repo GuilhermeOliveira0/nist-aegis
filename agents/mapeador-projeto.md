@@ -92,10 +92,20 @@ superfície.
      de log, arquivos de configuração e de ambiente, certificados e chaves, **e todo arquivo
      citado em `segredos_candidatos`**;
    - configuração e infraestrutura: `Dockerfile`, `docker-compose.*`, manifestos Kubernetes,
-     `*.tf`, `*.tfvars`, CloudFormation, configuração de servidor web, **pipelines de CI** e os
-     arquivos de `configuracao_de_agente`;
+     `*.tf`, `*.tfvars`, CloudFormation, configuração de servidor web, **pipelines de CI**, os
+     arquivos de `configuracao_de_agente` **e os arquivos da aplicação que configuram o
+     servidor**: o que inicializa o app (`app.js`, `server.ts`, `main.py`, `Program.cs`), o
+     middleware de CORS e de headers, o handler global de erro, e a configuração de ambiente e
+     de debug (`settings.py`, `application.yml`, `config/*.rb`). É neles que moram CORS, headers
+     de segurança, stack trace vazado, modo debug e endpoint administrativo;
    - dependências: os manifestos e lockfiles do passo 2, e os Dockerfiles e pipelines que
      instalam dependência.
+
+   Um arquivo pode entrar em mais de uma superfície — o arquivo que inicializa o servidor
+   costuma entrar em três. **Nenhum arquivo elegível fica sem dono:** o que você não pôs em
+   nenhuma superfície vai em `fora_de_superficie`, agrupado por diretório, com o motivo. A
+   superfície é o ponto de partida do caçador, não uma cerca: o que fica em
+   `fora_de_superficie` é o que ninguém foi instruído a ler, e o relatório diz isso.
 7. **Contagem de arquivos elegíveis.** Do inventário: código-fonte, configuração, manifesto e
    infraestrutura, sem binário, mídia, fonte tipográfica, documentação nem lockfile gerado. Ela
    decide o controle de escopo da skill.
@@ -137,6 +147,10 @@ superficies:
   crypto_secrets: [<caminhos>]
   config_infra: [<caminhos>]
   dependencies: [<caminhos>]
+fora_de_superficie:
+  - caminho: <arquivo ou diretório elegível que não entrou em nenhuma superfície>
+    arquivos: <quantos>
+    motivo: <por que não coube em nenhum domínio>
 diretorios_excluidos: [<caminhos>]
 arquivos_elegiveis: <número>
 arquivos_elegiveis_exato: sim | nao

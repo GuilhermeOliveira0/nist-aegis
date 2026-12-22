@@ -51,6 +51,19 @@ data de cada ecossistema e `consulta.nao_avaliados` — pacote de ecossistema qu
 ou versão num formato que o comparador não reconhece. Não avaliado nunca quer dizer "sem
 vulnerabilidade". Base com mais de 7 dias gera aviso em `limites`.
 
+**`consulta.status` só é `ok` quando tudo o que o projeto declara foi avaliado.** Arquivo de
+dependência cujos pacotes não chegaram à consulta entra em `consulta.lacunas`, com o motivo:
+formato sem leitor (`pom.xml`, `build.gradle` sem `gradle.lockfile`, `bun.lock`, `pdm.lock`,
+`mix.lock`, `pubspec.lock`, `Package.resolved`, `Podfile.lock`, `deno.lock`), manifesto sem
+lockfile (`package.json`, `pyproject.toml`, `setup.py`, `*.csproj`), lockfile ilegível e
+`requirements*.txt` com pacote sem versão exata. Com lacuna, o status é `parcial`; se nenhum
+pacote foi avaliado, `nada_avaliado`. Quando o script não reconhece **nenhum** arquivo de
+dependência, o status é `nada_encontrado`, nunca `ok`: ele não distingue projeto sem dependência
+de projeto que as declara num formato desconhecido, e nada foi consultado. Os outros valores são
+`falhou`, `desligada` e `indisponivel` (base OSV local ausente). Ao reportar, diga o status e
+liste as lacunas: zero vulnerabilidade com lacuna não é projeto sem vulnerabilidade, e
+`nada_encontrado` não é projeto sem vulnerabilidade.
+
 **Privacidade no modo API:** só nome, ecossistema e versão de cada pacote público vão para
 api.osv.dev. Não é enviado, em nenhum ecossistema, o que o projeto declara com fonte privada (git, URL, caminho
 local, índice ou registro próprio, escopo npm do `.npmrc` ou do `.yarnrc.yml`), módulo Go coberto

@@ -458,5 +458,163 @@ class TestRobustez(ProjetoTemporario):
         self.assertTrue(any("link simbólico" in e for e in resultado["erros"]))
 
 
+LOCK_COM_QS = json.dumps({"lockfileVersion": 3, "packages": {"": {}, "node_modules/qs": {"version": "6.11.0"}}})
+
+
+class TestLacunas(ProjetoTemporario):
+    """`consulta.status` só é `ok` quando tudo o que o projeto declara foi avaliado."""
+
+    def setUp(self):
+        super().setUp()
+        osv_simulado = mock.patch.object(sca_scan, "http_json", _OsvFalso({}, {}))
+        osv_simulado.start()
+        self.addCleanup(osv_simulado.stop)
+
+    def consulta(self):
+        return sca_scan.scan(self.raiz)["consulta"]
+
+    def test_projeto_sem_arquivo_de_dependencia_nao_passa_por_ok(self):
+        """Sem nenhum arquivo reconhecido o script não sabe se o projeto não tem dependência ou se
+        as declara num formato que ele desconhece: `ok` ali se leria como "nada vulnerável"."""
+        escrever(self.raiz, "src/app.py", "print('oi')\n")
+        resultado = sca_scan.scan(self.raiz)
+        consulta = resultado["consulta"]
+        self.assertEqual((consulta["status"], consulta["lacunas"]), ("nada_encontrado", []))
+        self.assertTrue(any("Nenhum arquivo de dependência reconhecido" in limite for limite in resultado["limites"]))
+
+    def test_arquivo_de_gerenciador_desconhecido_tambem_nao_passa_por_ok(self):
+        escrever(self.raiz, "flake.lock", '{"nodes": {}}\n')
+        escrever(self.raiz, "dependencias.custom", "pacote 1.0\n")
+        self.assertEqual(self.consulta()["status"], "nada_encontrado")
+
+    def test_lockfile_lido_e_sem_pacote_continua_ok(self):
+        """Aqui houve leitura: o lockfile existe e não lista dependência nenhuma."""
+        escrever(self.raiz, "package.json", '{"name": "x", "version": "1.0.0"}\n')
+        escrever(self.raiz, "package-lock.json", json.dumps(
+            {"name": "x", "lockfileVersion": 3, "packages": {"": {"name": "x", "version": "1.0.0"}}}))
+        resultado = sca_scan.scan(self.raiz)
+        self.assertEqual(resultado["inventario"]["total"], 0)
+        self.assertEqual((resultado["consulta"]["status"], resultado["consulta"]["lacunas"]), ("ok", []))
+
+    def test_consulta_desligada_sem_arquivo_continua_desligada(self):
+        escrever(self.raiz, "src/app.py", "print('oi')\n")
+        self.assertEqual(sca_scan.scan(self.raiz, offline=True)["consulta"]["status"], "desligada")
+
+    def test_mais_ecossistemas_sem_leitor_viram_lacuna(self):
+        sozinhos = ("rebar.config", "cpanfile", "renv.lock", "shard.yml", "Cartfile", "stack.yaml", "cabal.project",
+                    "Project.toml", "build.zig.zon", "project.clj", "deps.edn", "environment.yml", "paket.dependencies")
+        for nome in sozinhos:
+            escrever(self.raiz, "%s.d/%s" % (nome, nome), "x\n")
+        com_lock = {"erlang": ("rebar.config", "rebar.lock"), "perl": ("cpanfile", "cpanfile.snapshot"),
+                    "julia": ("Project.toml", "Manifest.toml"), "conda": ("environment.yaml", "conda-lock.yml")}
+        for pasta, nomes in com_lock.items():
+            for nome in nomes:
+                escrever(self.raiz, "%s/%s" % (pasta, nome), "x\n")
+        consulta = self.consulta()
+        self.assertEqual(consulta["status"], "nada_avaliado")
+        lacunas = "\n".join(consulta["lacunas"])
+        for nome in sozinhos:
+            self.assertIn("%s.d/%s: " % (nome, nome), lacunas)
+        for pasta, (manifesto, lock) in com_lock.items():
+            self.assertIn("%s/%s: " % (pasta, lock), lacunas)
+            self.assertNotIn("%s/%s: " % (pasta, manifesto), lacunas)
+        self.assertEqual(len(consulta["lacunas"]), len(sozinhos) + len(com_lock))
+
+    def test_formato_sem_leitor_nao_passa_por_ok(self):
+        escrever(self.raiz, "pom.xml", "<project><dependencies/></project>\n")
+        consulta = self.consulta()
+        self.assertEqual(consulta["status"], "nada_avaliado")
+        self.assertEqual(len(consulta["lacunas"]), 1)
+        self.assertTrue(consulta["lacunas"][0].startswith("pom.xml: "))
+
+    def test_ecossistema_que_antes_nem_era_descoberto(self):
+        for nome in ("mix.lock", "pubspec.lock", "Package.resolved", "Podfile.lock", "deno.lock"):
+            escrever(self.raiz, nome, "{}\n")
+        resultado = sca_scan.scan(self.raiz)
+        self.assertEqual(len(resultado["nao_suportados"]), 5)
+        self.assertEqual(resultado["consulta"]["status"], "nada_avaliado")
+
+    def test_manifesto_de_ecossistema_sem_leitor_e_lacuna_mesmo_sem_lockfile(self):
+        manifestos = ("mix.exs", "pubspec.yaml", "Package.swift", "Podfile", "deno.json", "conanfile.txt")
+        for nome in manifestos:
+            escrever(self.raiz, nome, "\n")
+        resultado = sca_scan.scan(self.raiz)
+        self.assertEqual({n["arquivo"] for n in resultado["nao_suportados"]}, set(manifestos))
+        self.assertEqual(resultado["consulta"]["status"], "nada_avaliado")
+
+    def test_manifesto_sem_leitor_ao_lado_do_lockfile_conta_uma_lacuna_so(self):
+        escrever(self.raiz, "app/pubspec.yaml", "name: app\n")
+        escrever(self.raiz, "app/pubspec.lock", "packages: {}\n")
+        self.assertEqual(len(self.consulta()["lacunas"]), 1)
+
+    def test_setup_cfg_com_linhas_em_branco_antes_da_dependencia(self):
+        escrever(self.raiz, "setup.cfg", "[options]\n" + "\n" * 50 + "  install_requires =\n    flask\n")
+        self.assertEqual(self.consulta()["status"], "nada_avaliado")
+
+    def test_pyproject_com_dependencia_e_sem_lockfile(self):
+        escrever(self.raiz, "pyproject.toml", '[project]\nname = "x"\ndependencies = ["django==2.2.0"]\n')
+        resultado = sca_scan.scan(self.raiz)
+        self.assertEqual(resultado["consulta"]["status"], "nada_avaliado")
+        self.assertEqual([a["arquivo"] for a in resultado["sem_lockfile"]], ["pyproject.toml"])
+
+    def test_pyproject_so_de_ferramenta_ou_com_lockfile_nao_e_lacuna(self):
+        escrever(self.raiz, "a/pyproject.toml", "[tool.ruff]\nline-length = 100\n")
+        escrever(self.raiz, "b/pyproject.toml", '[tool.poetry.dependencies]\nrequests = "^2.31"\n')
+        escrever(self.raiz, "b/poetry.lock", '[[package]]\nname = "requests"\nversion = "2.31.0"\n')
+        escrever(self.raiz, "c/setup.py", "setup(install_requires=[])\n")
+        consulta = self.consulta()
+        self.assertEqual((consulta["status"], consulta["lacunas"]), ("ok", []))
+
+    def test_requisito_sem_versao_exata_vira_parcial(self):
+        escrever(self.raiz, "requirements.txt", "flask==2.0.1\ndjango>=2.2\npyyaml\n")
+        consulta = self.consulta()
+        self.assertEqual(consulta["status"], "parcial")
+        self.assertIn("2 pacote(s)", consulta["lacunas"][0])
+
+    def test_so_requisito_sem_versao_e_nada_avaliado(self):
+        escrever(self.raiz, "requirements.txt", "django>=2.2\npyyaml\n")
+        self.assertEqual(self.consulta()["status"], "nada_avaliado")
+
+    def test_lockfile_ilegivel_sozinho_e_ao_lado_de_um_bom(self):
+        escrever(self.raiz, "ruim/package-lock.json", "{ isto não é json")
+        self.assertEqual(self.consulta()["status"], "nada_avaliado")
+        escrever(self.raiz, "bom/package-lock.json", LOCK_COM_QS)
+        consulta = self.consulta()
+        self.assertEqual(consulta["status"], "parcial")
+        self.assertTrue(consulta["lacunas"][0].startswith("ruim/package-lock.json: não foi possível ler"))
+
+    def test_manifesto_sem_lockfile_e_lacuna(self):
+        escrever(self.raiz, "package.json", json.dumps({"dependencies": {"express": "^4.17.1"}}))
+        escrever(self.raiz, "api/Api.csproj", '<Project><ItemGroup><PackageReference Include="X" Version="1.0.0" />'
+                 "</ItemGroup></Project>\n")
+        resultado = sca_scan.scan(self.raiz)
+        self.assertEqual(resultado["consulta"]["status"], "nada_avaliado")
+        self.assertEqual({a["arquivo"] for a in resultado["sem_lockfile"]}, {"package.json", "api/Api.csproj"})
+
+    def test_gradle_com_lockfile_nao_e_lacuna(self):
+        escrever(self.raiz, "build.gradle", "dependencies {}\n")
+        escrever(self.raiz, "gradle.lockfile", "com.google.guava:guava:31.1-jre=runtimeClasspath\n")
+        resultado = sca_scan.scan(self.raiz)
+        self.assertEqual(resultado["nao_suportados"], [])
+        self.assertEqual(resultado["consulta"]["status"], "ok")
+
+    def test_consulta_desligada_continua_desligada_mas_lista_a_lacuna(self):
+        escrever(self.raiz, "pom.xml", "<project/>\n")
+        consulta = sca_scan.scan(self.raiz, offline=True)["consulta"]
+        self.assertEqual(consulta["status"], "desligada")
+        self.assertEqual(len(consulta["lacunas"]), 1)
+
+    def test_falha_nao_deixa_resultado_de_execucao_anterior(self):
+        escrever(self.raiz, "package-lock.json", LOCK_COM_QS)
+        saida = os.path.join(self.raiz, "security-audit", ".trabalho", "sca.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sca_scan.main(["--raiz", self.raiz, "--saida", saida, "--offline"]), 0)
+        self.assertTrue(os.path.exists(saida))
+        with contextlib.redirect_stderr(io.StringIO()):
+            codigo = sca_scan.main(["--raiz", os.path.join(self.raiz, "nao-existe"), "--saida", saida, "--offline"])
+        self.assertNotEqual(codigo, 0)
+        self.assertFalse(os.path.exists(saida))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
