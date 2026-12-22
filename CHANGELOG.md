@@ -1,5 +1,127 @@
 # Changelog
 
+## 1.3.0 — 2026-12-22
+
+Revisão do que podia passar despercebido ou sair inventado numa auditoria. O que era conferível
+por máquina deixou de depender de instrução a modelo.
+
+### Conferência automática do relatório
+
+- Novo `conferir_relatorio.py`, que o orquestrador roda depois do redator (Etapa 7). Sem modelo,
+  relê o relatório e o JSON contra os arquivos em disco e a tabela canônica e aponta como
+  divergência: candidato de caçador que não virou achado, não foi fundido nem descartado;
+  categoria das 59 sem status de cobertura; CWE ou categoria OWASP diferente da tabela; linha do
+  "Código atual" que não existe no arquivo; campo do gabarito omitido; contagem que não bate;
+  severidade fora do intervalo que a rubrica permite; linha do painel que contradiz os achados
+  ou a cobertura; valor com formato de credencial sem máscara.
+- Também aponta o que contradiz as outras etapas: `sem_achado` em vulnerabilidade de
+  dependência (DEP·1, DEP·6, DEP·8) quando a consulta não ficou `ok`; `sem_superficie` em
+  categoria de container, pipeline ou dependência quando o inventário lista Dockerfile, CI ou
+  lockfile no escopo; desconto de superfície autenticada em IDOR, escalonamento de privilégio,
+  CSRF e fixação de sessão, onde a Regra 3 não se aplica.
+- O painel de conformidade tem de sair inteiro: linha do gabarito que falta ou se repete, no
+  relatório ou no JSON, e estado diferente entre os dois são divergência. Antes, omitir a linha
+  do desvio — ou gravar o painel vazio — passava em branco.
+- Códigos de saída: 0 sem divergência, 1 com divergência, 2 argumento inválido ou arquivo
+  ilegível, 3 erro do próprio script. No 3 a skill diz ao usuário que o relatório não foi
+  conferido; um defeito do conferidor não passa por "nenhuma divergência".
+- O resultado vai para o cabeçalho do relatório (`Conferência automática: executada; …`), para o
+  novo Apêndice C e para a resposta ao usuário. O redator escreve `não executada`; se o script
+  não rodar, a linha continua dizendo a verdade.
+- A skill proíbe corrigir o conteúdo de um achado para a conferência passar.
+
+### Comparação entre execuções
+
+- Quem decide o estado de cada achado passou a ser o script. A identidade é arquivo + categoria
+  + âncora, e a âncora é o hash da linha apontada, sem o número dela. Antes era "arquivo +
+  categoria + trecho similar", julgado pelo redator, com os primeiros 60 caracteres do trecho.
+- Linha com segredo é ancorada pelo esqueleto, sem o valor: trocar a chave por outra não faz o
+  achado virar "corrigido" e "novo".
+- Se desta vez o caçador apontou outra linha do mesmo trecho, o achado continua o mesmo: a
+  linha apontada antes é procurada entre as linhas do "Código atual" de agora.
+- Achado que ficou sem âncora (o arquivo não pôde ser lido) nunca vira "corrigido" sozinho na
+  execução seguinte: sem trecho para conferir, fica "não reencontrado — revalidar".
+- Estados novos: `reincidente` (mesmo arquivo e categoria, linha alterada sem resolver) e
+  `reaberto` (tinha sido dado como corrigido).
+- `corrigido` exige que a linha tenha sumido do arquivo **e** que a categoria tenha sido
+  verificada nesta execução. Achado de ausência exige `sem_achado`; dependência com
+  vulnerabilidade conhecida exige consulta `ok`. O resto fica "não reencontrado — revalidar".
+- O JSON ganhou `historico`: achado que não reapareceu é levado de um relatório para o
+  seguinte, e não volta como "novo" duas execuções depois.
+- Relatório de versão anterior do plugin continua comparável (casa por arquivo e categoria, e
+  confere o trecho guardado na chave antiga).
+
+### Cobertura
+
+- `sem_superficie` só vale quando o tipo de artefato não existe no escopo, confirmado por Glob
+  ou Grep citado na observação. "Fora da minha superfície" deixou de ser motivo: num eval real,
+  `cacador-config-infra` declarou CORS, headers e stack trace "sem superfície" num servidor
+  Express sem ter lido o arquivo do servidor.
+- A superfície do mapa virou ponto de partida, não cerca: os caçadores procuram no escopo
+  inteiro o que pode morar fora dela. `cacador-config-infra` lê os arquivos da aplicação que
+  configuram o servidor.
+- O mapa ganhou `fora_de_superficie`: arquivo elegível que nenhum caçador foi instruído a ler
+  aparece no Apêndice B.
+- O orquestrador confere a cobertura de cada caçador antes de consolidar e o aciona uma vez
+  mais se faltar categoria.
+
+### Severidade
+
+- A Regra 4 (segredo exposto) ficou mecânica: vale se e somente se a categoria é CRYPTO·7 ou
+  CONF·3, e decide pelo valor exato de `origem_segredo`. Campo com comentário, vazio ou
+  `nao_producao` sem `evidencia_origem` é tratado como origem indeterminada. No mesmo eval, o
+  campo chegou ao avaliador reescrito com um parêntese, e a Regra 4 foi aplicada a um achado
+  que não era de segredo.
+- O relatório ganhou o campo **Justificativa da severidade** (o gabarito passa a ter quinze
+  campos), e o JSON guarda a base e as regras aplicadas. Antes a justificativa do avaliador se
+  perdia.
+- O orquestrador repassa a lista do validador ao avaliador sem reescrever campo.
+
+### Dependências
+
+- `sca_scan.py`: `consulta.status` só é `ok` quando todo pacote declarado foi avaliado. Formato
+  sem leitor (`pom.xml`, `build.gradle` sem `gradle.lockfile`, `mix.lock`, `pubspec.lock`),
+  manifesto sem lockfile (inclusive `pyproject.toml` e `.csproj`), lockfile ilegível e requisito
+  sem versão exata entram em `consulta.lacunas`, e o status vira `parcial` ou, quando nenhum
+  pacote foi avaliado, `nada_avaliado`. Antes um projeto Maven saía com `ok` e zero pacote.
+  Manifestos de ecossistema sem leitor (`mix.exs`, `pubspec.yaml`, `Package.swift`, `Podfile`,
+  `deno.json`, `conanfile.txt`, `conanfile.py`) também viram lacuna, mesmo sem lockfile ao lado,
+  assim como os arquivos de Erlang (rebar3), Perl (CPAN), R (renv), Crystal, Carthage, Haskell
+  (Stack e Cabal), Julia, Zig, Clojure, Conda e Paket.
+- Status novo `nada_encontrado`: quando o script não reconhece nenhum arquivo de dependência,
+  ele não diz mais `ok`. `ok` com zero pacote se lia como "nenhuma vulnerabilidade" num projeto
+  cujo gerenciador o script nem conhece. O `cacador-dependencias` procura por Glob e decide
+  entre `sem_superficie` e `nao_verificada`; a conferência acusa `sem_achado` com esse status e
+  `sem_superficie` quando a consulta leu arquivo de dependência.
+- `sca_scan.py` e `inventario.py` apagam a saída anterior antes de rodar: uma falha não deixa
+  mais o resultado de outra execução no lugar.
+- `cacador-dependencias` passou a ler a tabela canônica: o CWE de versão sem pin, fonte fora do
+  registro e lockfile ausente é CWE-494, não o CWE-1395 de vulnerabilidade conhecida.
+
+### Prestação de contas
+
+- A conta dos candidatos se fecha por ID, não pela soma: o JSON guarda `candidatos_recebidos`,
+  e cada ID tem de estar em um achado, em `ids_fundidos` ou em um descartado.
+- O título de cada achado abre com o ID (`#### INJ-001 — …`).
+
+### Evals e testes
+
+- 12 graders novos, todos determinísticos: CWE de dependência pela tabela, cobertura HTTP que
+  não pode ser "sem superfície", cobertura de todos os domínios, candidatos recebidos, origem
+  de segredo sem comentário, Regra 4 coerente, justificativa de severidade no Markdown e no
+  JSON, ID no título, conferência declarada no cabeçalho, JSON gravado e segredo fora do JSON.
+- 121 testes novos (234 no total): 81 do `conferir_relatorio.py`, 19 das lacunas do
+  `sca_scan.py`, 11 de contrato, 9 dos graders e 1 do inventário.
+- Novo `tests/test_contrato.py`: lê a tabela canônica, o gabarito, o exemplo de achado e os
+  agentes de verdade e quebra quando eles se afastam do que os scripts esperam.
+- O eval roda sem shell no Windows nativo, então a conferência não executa nele: a lógica dela é
+  coberta pelos testes de unidade.
+
+### Para quem atualiza
+
+- Acrescente a regra `allow` de `conferir_relatorio.py` (bloco novo em `PERMISSIONS.md`).
+- O JSON mudou de formato; relatórios antigos seguem comparáveis.
+
 ## 1.2.3 — 2026-10-23
 
 - `download_db.py --update` relê só as posições onde a lista da NVD mudou durante a paginação,

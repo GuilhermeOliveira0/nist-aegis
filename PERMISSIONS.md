@@ -8,8 +8,11 @@
 - **Quem restringe de verdade os subagentes é o campo `tools` de cada agente.** Oito agentes só
   têm `Read`, `Grep` e `Glob`; o `redator-relatorio` tem também `Write`, limitado por instrução a
   `security-audit/`. **Nenhum subagente tem `Bash`**: os scripts (`inventario.py`,
-  `sca_scan.py`, `local_lookup.py`) rodam só pelo orquestrador. `permissionMode` em agente de
-  plugin é ignorado pelo Claude Code, por isso não é usado.
+  `conferir_relatorio.py`, `sca_scan.py`, `local_lookup.py`) rodam só pelo orquestrador.
+  `permissionMode` em agente de plugin é ignorado pelo Claude Code, por isso não é usado.
+- **`conferir_relatorio.py` escreve, e só em dois arquivos:** o relatório em Markdown e o JSON
+  ao lado dele, dentro de `<projeto>/security-audit/`. Ele recusa relatório fora dessa pasta e
+  link simbólico, lê os arquivos do projeto sem executar nada e não usa rede.
 - **Regra `allow` casa o texto do comando como foi escrito.** `~` funciona em regra de Bash
   (o Git Bash expande), mas **não** no Windows PowerShell 5.1, que passa `~` literal para o
   Python. Uma regra `PowerShell(python ~\.claude\...)` pré-aprovava, na prática, um script em
@@ -26,14 +29,14 @@
 - **O agente monta o caminho a partir de `${CLAUDE_PLUGIN_ROOT}`**, que vira caminho absoluto
   (no Windows, `C:/Users/<você>/...`) e vai entre aspas. Regras escritas com `~` não casam essa
   forma. Em modo Manual, aprove uma vez por sessão ou acrescente a forma absoluta da sua máquina,
-  como nas duas últimas regras `allow` do bloco.
+  como nas cinco últimas regras `allow` do bloco.
 - **As regras `deny` são redutor de acidente, não fronteira.** Casam por prefixo de texto e se
   contornam com facilidade (`py -c`, `node -e`, `iwr`, `irm`, `git -C <dir> commit`).
 
 ## Bloco para colar
 
 Troque `<HOME>` pelo seu diretório de usuário com barras normais (ex.: `C:/Users/voce`) para
-pré-aprovar a forma absoluta que o agente usa, ou apague essas duas linhas.
+pré-aprovar a forma absoluta que o agente usa, ou apague essas cinco linhas.
 
 ```json
 {
@@ -43,14 +46,17 @@ pré-aprovar a forma absoluta que o agente usa, ou apague essas duas linhas.
       "Bash(python ~/.claude/skills/nist/skills/cve/scripts/nvd_lookup.py *)",
       "Bash(python ~/.claude/skills/nist/skills/cve/scripts/sca_scan.py *)",
       "Bash(python ~/.claude/skills/nist/skills/audit/scripts/inventario.py *)",
+      "Bash(python ~/.claude/skills/nist/skills/audit/scripts/conferir_relatorio.py *)",
       "Bash(python3 ~/.claude/skills/nist/skills/cve/scripts/local_lookup.py *)",
       "Bash(python3 ~/.claude/skills/nist/skills/cve/scripts/nvd_lookup.py *)",
       "Bash(python3 ~/.claude/skills/nist/skills/cve/scripts/sca_scan.py *)",
       "Bash(python3 ~/.claude/skills/nist/skills/audit/scripts/inventario.py *)",
+      "Bash(python3 ~/.claude/skills/nist/skills/audit/scripts/conferir_relatorio.py *)",
       "Bash(python \"<HOME>/.claude/skills/nist/skills/cve/scripts/local_lookup.py\" *)",
       "Bash(python \"<HOME>/.claude/skills/nist/skills/cve/scripts/nvd_lookup.py\" *)",
       "Bash(python \"<HOME>/.claude/skills/nist/skills/cve/scripts/sca_scan.py\" *)",
-      "Bash(python \"<HOME>/.claude/skills/nist/skills/audit/scripts/inventario.py\" *)"
+      "Bash(python \"<HOME>/.claude/skills/nist/skills/audit/scripts/inventario.py\" *)",
+      "Bash(python \"<HOME>/.claude/skills/nist/skills/audit/scripts/conferir_relatorio.py\" *)"
     ],
     "deny": [
       "Bash(python -c *)",
@@ -100,8 +106,8 @@ pré-aprovar a forma absoluta que o agente usa, ou apague essas duas linhas.
 }
 ```
 
-São 12 regras `allow` para a instalação em `~/.claude/skills/nist/` (8 com `~`, para `python` e
-`python3`, e 4 na forma absoluta que o orquestrador usa) e 42 regras `deny`. Plugin instalado
+São 15 regras `allow` para a instalação em `~/.claude/skills/nist/` (10 com `~`, para `python` e
+`python3`, e 5 na forma absoluta que o orquestrador usa) e 42 regras `deny`. Plugin instalado
 por marketplace ou carregado de outra pasta: troque a raiz, fixando a versão no caminho. Se você
 já colou uma versão anterior deste bloco, **apague as regras relativas a `.claude/skills/cve/`,
 as de PowerShell com `~` e as de `download_db.py`**.

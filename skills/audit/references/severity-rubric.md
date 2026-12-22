@@ -18,7 +18,7 @@ CVE em dependência, cuja base vem da nota publicada para o CVE.
 
 ## Base de CVE em dependência
 
-Vale para as categorias 1 e 6 do `cacador-dependencias`.
+Vale para DEP·1 e DEP·6, as categorias de vulnerabilidade conhecida do `cacador-dependencias`.
 
 - A severidade base é a faixa desta tabela que contém a nota CVSS publicada para o CVE: a da
   NVD quando existir, senão a da CNA (inclusive CVSS 4.0), senão o nível do GitHub Advisory
@@ -32,12 +32,13 @@ Vale para as categorias 1 e 6 do `cacador-dependencias`.
   `artefato_teste: sim` na Regra 2.
 - **CVE no catálogo KEV da CISA nunca termina abaixo de Alta**, qualquer que seja o efeito das
   regras de desempate.
-- **Pacote malicioso conhecido (categoria 8) é Crítica fixa**, mesmo só em desenvolvimento: o
+- **Pacote malicioso conhecido (DEP·8) é Crítica fixa**, mesmo só em desenvolvimento: o
   código roda na máquina de quem instala. Não passa pelas regras 1 a 3.
-- Registre em `severidade_base` o CVE, a nota, a versão do CVSS, o vetor e a fonte.
+- Registre em `severidade_base` a severidade, e depois o CVE, a nota, a versão do CVSS, o vetor e
+  a fonte.
 
-Categorias 2, 3, 4, 5 e 7 sem CVE: base Baixa, salvo fonte fora do registro com risco de
-dependency confusion demonstrado (Média).
+DEP·2, DEP·3, DEP·4, DEP·5 e DEP·7, sem CVE: base Baixa, salvo fonte fora do registro com risco
+de dependency confusion demonstrado (Média).
 
 ## Regras de desempate — determinísticas, aplicadas nesta ordem
 
@@ -58,19 +59,31 @@ de novo contaria o mesmo fator duas vezes. Quando o ponto de partida é anônimo
 aceita papel vindo da requisição — enquadra-se na base como "autenticação totalmente contornável"
 (Crítica); IDOR em rota sem autenticação mantém a base Alta.
 
-**Regra 4 — Segredo exposto.** Segredo exposto **não passa** pelas regras 1 a 3. Resolve por
-origem, em **exatamente duas saídas**:
+**Regra 4 — Segredo exposto.** Aplica-se **se e somente se** a categoria do achado é **CRYPTO·7**
+(segredo hardcoded em código versionado) ou **CONF·3** (segredo em imagem ou IaC). Nessas duas
+categorias o achado **não passa** pelas regras 1 a 3 e resolve pelo campo `origem_segredo`, em
+**exatamente duas saídas**:
 
-| Origem do segredo | Severidade |
+| `origem_segredo` | Severidade |
 | :--- | :--- |
-| Produção, ou origem indeterminada | **Crítica**, fixa |
-| Não produção | **Baixa**, fixa |
+| `producao` ou `indeterminada` | **Crítica**, fixa |
+| `nao_producao` | **Baixa**, fixa |
 
-"Não produção" exige evidência de que **o valor** não é credencial viva: chave de exemplo
-documentada pelo provedor (`AKIAIOSFODNN7EXAMPLE`), prefixo de modo de teste (`sk_test_`,
-`pk_test_`, `rk_test_`), ou texto claramente fictício (`changeme`, `your-api-key-here`). O tipo do
-arquivo sozinho não decide: valor com formato de credencial real dentro de `.env.example` ou de
-fixture é origem indeterminada, logo **Crítica**.
+`nao_producao` exige evidência de que **o valor** não é credencial viva, registrada em
+`evidencia_origem`: `exemplo_documentado` (chave de exemplo publicada pelo provedor, como
+`AKIAIOSFODNN7EXAMPLE`), `prefixo_de_teste` (`sk_test_`, `pk_test_`, `rk_test_`) ou
+`texto_ficticio` (`changeme`, `your-api-key-here`). O tipo do arquivo sozinho não decide: valor
+com formato de credencial real dentro de `.env.example` ou de fixture é origem indeterminada,
+logo **Crítica**.
+
+A regra é mecânica, para que duas execuções deem a mesma severidade ao mesmo achado:
+
+- `nao_producao` sem uma das três evidências é tratado como `indeterminada` — **Crítica**;
+- campo vazio, `nao_aplicavel` ou qualquer texto além das quatro palavras, em CRYPTO·7 ou CONF·3,
+  é tratado como `indeterminada` — **Crítica**;
+- em **qualquer outra categoria** a Regra 4 não se aplica, mesmo que o achado cite um segredo
+  (segredo de assinatura fraco em AUTH·8, segredo gravado em log em CRYPTO·11): vale a tabela e
+  as regras 1 a 3, e `origem_segredo` é `nao_aplicavel`.
 
 **Regra 5 — Empate residual.** Empate que sobreviva às regras acima resolve para a severidade
 **mais alta** entre as candidatas.
@@ -89,15 +102,22 @@ piso de Alta para CVE no KEV prevalece sobre as regras de desempate.
 
 Para cada achado, `avaliador-severidade` devolve:
 
-- `severidade_base` — a faixa CVSS 3.1 e o critério prático da tabela que a sustenta (ou, para
-  CVE em dependência, o CVE, a nota, a versão, o vetor e a fonte).
+- `severidade_base` — **começa pela palavra da severidade** (`Crítica`, `Alta`, `Média` ou
+  `Baixa`), seguida da faixa CVSS 3.1 e do critério prático da tabela que a sustenta (ou, para
+  CVE em dependência, o CVE, a nota, a versão, o vetor e a fonte). Em segredo exposto, que não
+  recebe base, o valor é `não se aplica — Regra 4`.
 - `regras_aplicadas` — a lista das regras de desempate acionadas, em ordem, com o efeito de
   cada uma (ex.: `Regra 1: provável, desce de Alta para Média`), e as que foram consideradas e
   **não** se aplicaram por exceção (ex.: `Regra 3: não se aplica a IDOR`).
 - `severidade_final` — o resultado após todas as regras.
 
-Se nenhuma regra de desempate se aplicar, registre `regras_aplicadas: nenhuma` e repita a
+Se nenhuma regra de desempate se aplicar, registre `regras_aplicadas: [nenhuma]` e repita a
 severidade base como final.
+
+A justificativa vai inteira para o relatório, no campo **Justificativa da severidade** de cada
+achado, e para o JSON. A conferência automática relê a conta: com a base, o veredito, o artefato
+de teste, a autenticação, as pré-condições e o KEV, ela calcula o intervalo em que a severidade
+final pode cair e aponta como divergência o que ficar fora dele.
 
 ## Exemplos resolvidos
 

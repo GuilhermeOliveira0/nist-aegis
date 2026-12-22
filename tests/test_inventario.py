@@ -3,6 +3,8 @@
 Rode com:  python tests/test_inventario.py
 """
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -139,6 +141,15 @@ class TestInventario(Projeto):
         # a própria pasta do relatório não entra no inventário
         r = inventario.inventory(self.raiz)
         self.assertFalse(any(a.startswith("security-audit/") for a in r["elegiveis"]))
+
+    def test_falha_nao_deixa_resultado_de_execucao_anterior(self):
+        saida = os.path.join(self.raiz, "security-audit", ".trabalho", "inventario.json")
+        self.assertEqual(inventario.main(["--raiz", self.raiz, "--saida", saida]), 0)
+        self.assertTrue(os.path.exists(saida))
+        with contextlib.redirect_stderr(io.StringIO()):
+            codigo = inventario.main(["--raiz", self.raiz, "--saida", saida, "--subdiretorio", "nao-existe"])
+        self.assertEqual(codigo, 2)
+        self.assertFalse(os.path.exists(saida))
 
 
 def criar_link(alvo, link):

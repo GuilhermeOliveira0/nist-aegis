@@ -20,7 +20,9 @@ fsmonitor, sem diff externo, sem textconv, sem pager, sem regravar o índice e s
 a remote (nem o fetch preguiçoso de partial clone). Link simbólico não é seguido. Nunca executa
 nada do projeto.
 
-Só biblioteca padrão. Códigos de saída: 0 inventário gravado, 2 argumento inválido, 3 erro.
+Só biblioteca padrão. Códigos de saída: 0 inventário gravado, 2 argumento inválido, 3 erro. O
+arquivo de `--saida` de uma execução anterior é apagado antes de começar: em caso de erro, não
+fica resultado velho no lugar.
 """
 
 import argparse
@@ -450,16 +452,30 @@ def configure_stdio():
                 pass
 
 
+def descartar_saida_antiga(saida):
+    """Apaga o resultado de uma execução anterior antes de começar: se esta falhar, não sobra um
+    JSON velho no caminho que os agentes vão ler."""
+    try:
+        os.remove(saida)
+    except FileNotFoundError:
+        pass
+
+
 def main(argv=None):
     configure_stdio()
     args = build_parser().parse_args(argv)
+    saida = os.path.abspath(args.saida)
+    try:
+        descartar_saida_antiga(saida)
+    except OSError as exc:
+        print("ERRO: não foi possível apagar o resultado anterior em %s: %s" % (args.saida, exc), file=sys.stderr)
+        return 3
     try:
         resultado = inventory(args.raiz, args.excluir, args.diff, args.subdiretorio)
     except ValueError as exc:
         print("ERRO: %s" % exc, file=sys.stderr)
         return 2
     try:
-        saida = os.path.abspath(args.saida)
         os.makedirs(os.path.dirname(saida), exist_ok=True)
         with open(saida, "w", encoding="utf-8") as fh:
             json.dump(resultado, fh, ensure_ascii=False, indent=1)

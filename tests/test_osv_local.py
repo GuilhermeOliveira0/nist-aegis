@@ -268,7 +268,9 @@ class TestScanLocal(BaseTemporaria):
         self.conn.close()
         resultado = sca_scan.scan(self.raiz, osv_db=self.db)
         self.conn = osv_local.connect(self.db, create=True)
-        self.assertEqual(resultado["consulta"]["status"], "parcial")
+        # A base só tem PyPI e o projeto é npm: nenhum pacote foi avaliado, o que é mais do que parcial.
+        self.assertEqual(resultado["consulta"]["status"], "nada_avaliado")
+        self.assertEqual(resultado["consulta"]["pacotes_consultados"], 0)
         self.assertTrue(all(n["motivo"].startswith("ecossistema") for n in resultado["consulta"]["nao_avaliados"]))
         self.assertTrue(any("download_osv.py --ecossistemas npm" in l for l in resultado["limites"]))
 

@@ -26,8 +26,15 @@ Só biblioteca padrão; Python 3.11 ou superior (tomllib). Nunca executa nada do
 segue link simbólico, tira usuário, senha e token das URLs de origem antes de gravar e nunca
 imprime valor de token encontrado em configuração de gerenciador.
 
+`consulta.status` só é `ok` quando tudo o que o projeto declara foi avaliado. Arquivo de
+dependência cujos pacotes não chegaram à consulta (formato sem leitor, manifesto sem lockfile,
+lockfile ilegível, requisito sem versão exata) entra em `consulta.lacunas` e o status vira
+`parcial` ou, quando nenhum pacote foi avaliado, `nada_avaliado`. Projeto em que nenhum arquivo
+de dependência foi reconhecido sai `nada_encontrado`, nunca `ok`.
+
 Códigos de saída: 0 inventário gravado (mesmo com vulnerabilidades ou falha na consulta, que
-fica registrada no JSON), 2 argumento inválido, 3 erro de execução.
+fica registrada no JSON), 2 argumento inválido, 3 erro de execução. O arquivo de `--saida` de uma
+execução anterior é apagado antes de começar: em caso de erro, não fica resultado velho no lugar.
 """
 
 import argparse
@@ -95,7 +102,81 @@ UNSUPPORTED = {
     "pom.xml": "Maven sem lockfile: a versão transitiva só existe depois da resolução",
     "build.gradle": "Gradle sem gradle.lockfile: a versão transitiva só existe depois da resolução",
     "build.gradle.kts": "Gradle sem gradle.lockfile: a versão transitiva só existe depois da resolução",
+    "build.sbt": "sbt (Scala): a versão transitiva só existe depois da resolução",
+    "packages.config": "NuGet no formato antigo, sem packages.lock.json",
+    "mix.exs": "Hex (Elixir): ecossistema sem leitor",
+    "mix.lock": "Hex (Elixir): ecossistema sem leitor",
+    "pubspec.yaml": "pub (Dart e Flutter): ecossistema sem leitor",
+    "pubspec.lock": "pub (Dart e Flutter): ecossistema sem leitor",
+    "Package.swift": "Swift Package Manager: ecossistema sem leitor",
+    "Package.resolved": "Swift Package Manager: ecossistema sem leitor",
+    "Podfile": "CocoaPods: ecossistema sem leitor",
+    "Podfile.lock": "CocoaPods: ecossistema sem leitor",
+    "deno.json": "Deno: ecossistema sem leitor",
+    "deno.lock": "Deno: ecossistema sem leitor",
+    "conanfile.txt": "Conan (C e C++): ecossistema sem leitor",
+    "conanfile.py": "Conan (C e C++): ecossistema sem leitor",
+    "conan.lock": "Conan (C e C++): ecossistema sem leitor",
+    "vcpkg.json": "vcpkg (C e C++): ecossistema sem leitor",
+    "rebar.config": "rebar3 (Erlang): ecossistema sem leitor",
+    "rebar.lock": "rebar3 (Erlang): ecossistema sem leitor",
+    "cpanfile": "CPAN (Perl): ecossistema sem leitor",
+    "cpanfile.snapshot": "CPAN (Perl): ecossistema sem leitor",
+    "renv.lock": "renv (R): ecossistema sem leitor",
+    "shard.yml": "Shards (Crystal): ecossistema sem leitor",
+    "shard.lock": "Shards (Crystal): ecossistema sem leitor",
+    "Cartfile": "Carthage: ecossistema sem leitor",
+    "Cartfile.resolved": "Carthage: ecossistema sem leitor",
+    "stack.yaml": "Stack (Haskell): ecossistema sem leitor",
+    "stack.yaml.lock": "Stack (Haskell): ecossistema sem leitor",
+    "cabal.project": "Cabal (Haskell): ecossistema sem leitor",
+    "cabal.project.freeze": "Cabal (Haskell): ecossistema sem leitor",
+    "Project.toml": "Pkg (Julia): ecossistema sem leitor",
+    "Manifest.toml": "Pkg (Julia): ecossistema sem leitor",
+    "build.zig.zon": "Zig: ecossistema sem leitor",
+    "project.clj": "Leiningen (Clojure): a versão transitiva só existe depois da resolução",
+    "deps.edn": "Clojure CLI: a versão transitiva só existe depois da resolução",
+    "environment.yml": "Conda: ecossistema sem leitor",
+    "environment.yaml": "Conda: ecossistema sem leitor",
+    "conda-lock.yml": "Conda: ecossistema sem leitor",
+    "paket.dependencies": "Paket (.NET): ecossistema sem leitor",
+    "paket.lock": "Paket (.NET): ecossistema sem leitor",
 }
+LOCK_DO_NUGET = ("packages.lock.json",)
+# Só é lacuna quando falta o lockfile: com ele, ou os pacotes foram avaliados, ou — em ecossistema
+# sem leitor — o próprio lockfile já é a lacuna, e o manifesto a repetiria.
+UNSUPPORTED_SEM_LOCK = {
+    "build.gradle": ("gradle.lockfile",),
+    "build.gradle.kts": ("gradle.lockfile",),
+    "packages.config": LOCK_DO_NUGET,
+    "mix.exs": ("mix.lock",),
+    "pubspec.yaml": ("pubspec.lock",),
+    "Package.swift": ("Package.resolved",),
+    "Podfile": ("Podfile.lock",),
+    "deno.json": ("deno.lock",),
+    "conanfile.txt": ("conan.lock",),
+    "conanfile.py": ("conan.lock",),
+    "rebar.config": ("rebar.lock",),
+    "cpanfile": ("cpanfile.snapshot",),
+    "shard.yml": ("shard.lock",),
+    "Cartfile": ("Cartfile.resolved",),
+    "stack.yaml": ("stack.yaml.lock",),
+    "cabal.project": ("cabal.project.freeze",),
+    "Project.toml": ("Manifest.toml",),
+    "environment.yml": ("conda-lock.yml",),
+    "environment.yaml": ("conda-lock.yml",),
+    "paket.dependencies": ("paket.lock",),
+}
+# Manifestos que declaram dependência sem versão resolvida. Sem lockfile ao lado, nada deles é
+# avaliado, e isso precisa aparecer no resultado.
+PY_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg")
+PY_LOCKS = tuple(nome for nome, ecossistema in LOCKFILES.items() if ecossistema == "PyPI")
+DOTNET_PROJECTS = (".csproj", ".fsproj", ".vbproj")
+_REQ_FILE = re.compile(r"^requirements.*\.txt$")
+# `[ \t]`, não `\s`: `\s` atravessa quebra de linha e fica quadrático num arquivo cheio de linha vazia.
+_PY_DEPS = re.compile(
+    r"(?m)^[ \t]*(?:(?:dependencies|install_requires)\s*=(?!\s*\[\s*\])|\[tool\.poetry\.dependencies\]|"
+    r"\[project\.optional-dependencies\]|\[dependency-groups\])")
 
 
 class ScanError(RuntimeError):
@@ -162,7 +243,7 @@ def discover(root, extra_excluded=()):
         dirnames[:] = sorted(d for d in dirnames if d not in excluded)
         for name in sorted(filenames):
             if name in LOCKFILES or name in MANIFESTS or name in UNSUPPORTED or name in (".npmrc", ".yarnrc.yml") \
-                    or re.match(r"^requirements.*\.txt$", name) or name == "pyproject.toml":
+                    or _REQ_FILE.match(name) or name in PY_MANIFESTS or name.endswith(DOTNET_PROJECTS):
                 found.append(os.path.join(dirpath, name))
     return found
 
@@ -649,6 +730,20 @@ def _has_lock_up(root, directory, candidates):
         current = os.path.dirname(current)
 
 
+def _gerenciador_sem_versao_resolvida(root, path):
+    """Para manifesto Python ou projeto .NET: o gerenciador, quando ele declara dependência e não
+    há arquivo que fixe as versões; None quando não declara nada ou quando esse arquivo existe."""
+    name = os.path.basename(path)
+    directory = os.path.dirname(path)
+    if name in PY_MANIFESTS:
+        if _has_lock_up(root, directory, PY_LOCKS) or any(_REQ_FILE.match(n) for n in os.listdir(directory)):
+            return None
+        return "PyPI" if _PY_DEPS.search(read_text(path)) else None
+    if name.endswith(DOTNET_PROJECTS) and not _has_lock_up(root, directory, LOCK_DO_NUGET):
+        return "NuGet" if "<PackageReference" in read_text(path) else None
+    return None
+
+
 # ---------------------------------------------------------------- OSV
 
 def http_json(url, body=None, timeout=60, retries=4):
@@ -999,8 +1094,6 @@ def consultar_local(unicos, osv_db, nvd, consulta, limites):
         return vulneraveis, estado
     finally:
         base.close()
-    if consulta["nao_avaliados"] and consulta["status"] == "ok":
-        consulta["status"] = "parcial"
     if faltando:
         limites.append("Ecossistema(s) fora da base OSV local, não avaliado(s): %s. Para baixar: "
                        "python download_osv.py --ecossistemas %s" % (", ".join(sorted(faltando)), ",".join(sorted(faltando))))
@@ -1010,6 +1103,33 @@ def consultar_local(unicos, osv_db, nvd, consulta, limites):
     return vulneraveis, estado
 
 
+def _fechar_status(consulta, lacunas, achou_arquivo):
+    """O único ponto que decide entre `ok`, `parcial`, `nada_avaliado` e `nada_encontrado`. `ok`
+    só quando todo arquivo de dependência foi lido e todo pacote consultado foi avaliado. Consulta
+    que rodou mas deixou pacote de fora é `parcial`; a que não avaliou pacote nenhum, embora haja
+    o que avaliar, é `nada_avaliado`. Quando nenhum arquivo de dependência foi reconhecido é
+    `nada_encontrado`: o script não sabe distinguir projeto sem dependência de projeto que as
+    declara num formato que ele desconhece, e `ok` ali passaria por "nenhuma vulnerabilidade".
+    `falhou`, `desligada` e `indisponivel` não mudam. Pacote privado, que não é enviado de
+    propósito, fica em `nao_enviados` e não muda o status."""
+    consulta["lacunas"] = lacunas
+    if consulta["status"] not in ("ok", "parcial"):
+        return
+    if lacunas or consulta["nao_avaliados"]:
+        consulta["status"] = "parcial" if consulta["pacotes_consultados"] else "nada_avaliado"
+    elif not achou_arquivo:
+        consulta["status"] = "nada_encontrado"
+
+
+def _descartar_saida_antiga(saida):
+    """Apaga o resultado de uma execução anterior antes de começar: se esta falhar, não sobra um
+    JSON velho no caminho que os agentes vão ler."""
+    try:
+        os.remove(saida)
+    except FileNotFoundError:
+        pass
+
+
 def scan(root, db=None, offline=False, extra_excluded=(), never_send=(), max_pacotes=20000, osv_db=None):
     if not os.path.isdir(root):
         raise ScanError("raiz não encontrada: %s" % root)
@@ -1017,21 +1137,27 @@ def scan(root, db=None, offline=False, extra_excluded=(), never_send=(), max_pac
     arquivos = []
     nao_suportados = []
     erros = []
+    lacunas = []  # arquivo de dependência cujos pacotes não chegaram à consulta, com o motivo
     pacotes = []
     lock_names = set(LOCKFILES) | {"package-lock.json"}
+
+    def sem_lockfile(arquivo, gerenciador):
+        arquivos.append({"arquivo": arquivo, "tipo": "manifesto", "gerenciador": gerenciador, "lockfile": "ausente"})
+        lacunas.append("%s: sem lockfile, as dependências declaradas não têm versão resolvida e não foram avaliadas"
+                       % arquivo)
+
     for path in discover(root, extra_excluded):
         name = os.path.basename(path)
         arquivo = rel(root, path)
         if name in UNSUPPORTED:
+            locks = UNSUPPORTED_SEM_LOCK.get(name)
+            if locks and _has_lock_up(root, os.path.dirname(path), locks):
+                continue
             nao_suportados.append({"arquivo": arquivo, "motivo": UNSUPPORTED[name]})
+            lacunas.append("%s: %s" % (arquivo, UNSUPPORTED[name]))
             continue
-        if name == "pyproject.toml":
-            continue
-        parser = PARSERS.get(name)
-        if name.startswith("requirements") and name.endswith(".txt"):
-            parser = parse_requirements
-        if parser is None and name not in MANIFESTS and name not in (".npmrc", ".yarnrc.yml"):
-            continue
+        de_requisitos = bool(_REQ_FILE.match(name))
+        parser = parse_requirements if de_requisitos else PARSERS.get(name)
         # O repositório não é confiável: um lockfile malformado ou hostil (tipo inesperado,
         # aninhamento que estoura a recursão) vira erro registrado, nunca derruba o scan.
         try:
@@ -1047,8 +1173,12 @@ def scan(root, db=None, offline=False, extra_excluded=(), never_send=(), max_pac
                 if name == "package.json":
                     check_package_json(root, path, has_lock, extras)
                 if not has_lock:
-                    arquivos.append({"arquivo": arquivo, "tipo": "manifesto", "gerenciador": eco,
-                                     "lockfile": "ausente"})
+                    sem_lockfile(arquivo, eco)
+                continue
+            if parser is None:
+                gerenciador = _gerenciador_sem_versao_resolvida(root, path)
+                if gerenciador:
+                    sem_lockfile(arquivo, gerenciador)
                 continue
             found = parser(root, path, extras)
             if not isinstance(found, list) or not all(
@@ -1056,14 +1186,20 @@ def scan(root, db=None, offline=False, extra_excluded=(), never_send=(), max_pac
                 raise ScanError("estrutura inesperada: nome ou versão que não é texto")
         except Exception as exc:  # noqa: BLE001 — de propósito, ver acima
             detalhe = str(exc)[:200] if isinstance(exc, (ScanError, ValueError)) else ""
-            erros.append("%s: não foi possível ler (%s%s)" % (arquivo, type(exc).__name__,
-                                                              ": " + detalhe if detalhe else ""))
+            erro = "%s: não foi possível ler (%s%s)" % (arquivo, type(exc).__name__, ": " + detalhe if detalhe else "")
+            erros.append(erro)
+            lacunas.append(erro)
             continue
         pacotes.extend(found)
         arquivos.append({"arquivo": arquivo, "tipo": "lockfile" if name in lock_names else "requisitos",
                          "gerenciador": LOCKFILES.get(name, "PyPI"), "pacotes": len(found)})
         if name == "pnpm-lock.yaml":
             erros.append("%s: leitura simplificada das chaves de pacote, sem dependência direta nem cadeia" % arquivo)
+        if de_requisitos:
+            soltos = sum(1 for e in extras["sem_pin"] if e["arquivo"] == arquivo)
+            if soltos:
+                lacunas.append("%s: %d pacote(s) sem versão exata (==) não avaliado(s), listados em `sem_pin`"
+                               % (arquivo, soltos))
 
     pacotes = _dedup(pacotes)
     nvd = NvdLocal(db)
@@ -1112,8 +1248,12 @@ def scan(root, db=None, offline=False, extra_excluded=(), never_send=(), max_pac
     por_eco = {}
     for pkg in pacotes:
         por_eco[pkg["ecossistema"]] = por_eco.get(pkg["ecossistema"], 0) + 1
-    if nao_suportados:
-        limites.append("Arquivos em `nao_suportados` não entraram no inventário.")
+    _fechar_status(consulta, lacunas, achou_arquivo=bool(arquivos))
+    if lacunas:
+        limites.append("Há arquivo de dependência cujos pacotes não foram avaliados: ver `consulta.lacunas`.")
+    if consulta["status"] == "nada_encontrado":
+        limites.append("Nenhum arquivo de dependência reconhecido: ou o projeto não declara dependência, ou as "
+                       "declara num formato que este script não conhece. Nada foi consultado.")
     return {
         "ferramenta": "sca_scan",
         "versao": 1,
@@ -1164,10 +1304,11 @@ def main(argv=None):
     db = args.db
     if db is None and os.path.exists(bases.resolve_nvd()):
         db = bases.resolve_nvd()
+    saida = os.path.abspath(args.saida)
     try:
+        _descartar_saida_antiga(saida)
         resultado = scan(args.raiz, db=db, offline=args.offline, extra_excluded=args.excluir,
                          never_send=never_send, max_pacotes=args.max_pacotes, osv_db=args.osv_local)
-        saida = os.path.abspath(args.saida)
         os.makedirs(os.path.dirname(saida), exist_ok=True)
         with open(saida, "w", encoding="utf-8") as fh:
             json.dump(resultado, fh, ensure_ascii=False, indent=2)
@@ -1175,11 +1316,12 @@ def main(argv=None):
         print("ERRO: %s" % exc, file=sys.stderr)
         return nc.EXIT_ERROR
     cves = {c for p in resultado["vulneraveis"] for v in p["vulnerabilidades"] for c in v["cve"]}
+    consulta = resultado["consulta"]
     print("sca_scan: %d pacote(s) em %d arquivo(s); %d vulnerável(is), %d CVE(s), %d malicioso(s); "
-          "consulta: %s (%s); resultado em %s" % (
+          "consulta: %s (%s); %d arquivo(s) de dependência com pacote não avaliado; resultado em %s" % (
               resultado["inventario"]["total"], len(resultado["arquivos"]),
               len(resultado["vulneraveis"]), len(cves), len(resultado["maliciosos"]),
-              resultado["consulta"]["status"], resultado["consulta"]["modo"], saida))
+              consulta["status"], consulta["modo"], len(consulta["lacunas"]), saida))
     return nc.EXIT_OK
 
 

@@ -38,6 +38,10 @@ O mapa do `mapeador-projeto`. Sua superfície é `superficies.injecao`, cruzada 
 `pontos_entrada` e `fronteiras_confianca`. A árvore do projeto vem do mapa — não refaça o
 reconhecimento e nunca entre em diretório listado em `diretorios_excluidos`.
 
+**A superfície é o ponto de partida, não uma cerca.** Quando uma categoria sua pode morar em
+arquivo que o mapa não listou, procure com Grep no escopo inteiro, fora dos
+`diretorios_excluidos`, antes de fechar o status dela.
+
 Antes de caçar, leia a seção `cacador-injecao` da tabela canônica em
 `${CLAUDE_PLUGIN_ROOT}/skills/audit/references/nist-mapping.md`. É dela que saem o CWE, a
 categoria OWASP e os controles de cada candidato — nunca da memória.
@@ -106,7 +110,7 @@ Cobertura, candidatos e tentativas de injeção. Prefixo de `id`: `INJ`.
 cobertura:
   - categoria: <INJ·N nome>
     status: com_candidatos | sem_achado | sem_superficie | nao_verificada
-    observacao: <motivo quando nao_verificada ou sem_superficie>
+    observacao: <o que foi procurado e onde; ou o motivo, quando nao_verificada ou sem_superficie>
 candidatos:
   - id: INJ-001
     titulo: <a falha em uma linha>
@@ -127,7 +131,18 @@ nao_lidos: [{arquivo, motivo}]
 tentativas_injecao: [{arquivo, linha, resumo}]
 ```
 
-Todas as listas vão vazias quando não houver nada. A cobertura traz as quinze categorias.
+Todas as listas vão vazias quando não houver nada. A cobertura traz as quinze categorias, cada
+uma com o código (`INJ·N`) no começo, e o status segue esta regra:
+
+- `com_candidatos` — há candidato da categoria na lista.
+- `sem_achado` — você procurou e não encontrou; `observacao` diz o que procurou e onde.
+- `sem_superficie` — o **tipo de artefato** que a categoria examina não existe no escopo, e isso
+  foi confirmado com Glob ou Grep no escopo inteiro, citado em `observacao` (por exemplo: "nenhum
+  motor de template no escopo: Grep por `render(`, `Template(` e `.ejs` sem resultado").
+- `nao_verificada` — não deu para verificar; `observacao` diz o motivo.
+
+Arquivo que existe e ficou fora da sua superfície **não** é `sem_superficie`: "fora da minha
+superfície" nunca é motivo. Leia o arquivo, ou marque `nao_verificada`.
 
 ## Regras
 

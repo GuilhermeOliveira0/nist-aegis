@@ -1,18 +1,20 @@
 # Exemplo canônico de achado
 
 Este é o formato de referência. Todo achado do relatório é preenchido com este nível de
-detalhe, seguindo o gabarito de catorze campos de
-[../references/report-template.md](../references/report-template.md).
+detalhe, seguindo o gabarito de quinze campos de
+[../references/report-template.md](../references/report-template.md). O título abre com o ID do
+achado, que é o que liga o bloco ao JSON.
 
 ---
 
-### SQL injection no endpoint de busca de usuários
+#### INJ-001 — SQL injection no endpoint de busca de usuários
 
 - **Severidade:** Crítica
 - **Estado:** novo
 - **Controle NIST:** SP 800-218 PW.5 (codificação segura); SP 800-53 SI-10 (validação de entrada)
 - **CWE / OWASP:** CWE-89; OWASP A05:2025 – Injection
 - **Veredito:** Confirmado
+- **Justificativa da severidade:** Crítica (CVSS 9.0–10.0) — injeção que expõe todo o banco, em rota pública sem autenticação; nenhuma regra de desempate
 
 **O que é:** O parâmetro de busca `q` é concatenado diretamente numa query SQL sem
 parametrização. Um atacante controla parte da instrução executada no banco.
