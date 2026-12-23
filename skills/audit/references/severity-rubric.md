@@ -98,6 +98,9 @@ por esta regra, depois das regras 1 a 3. Achado com `precondicoes` diferente de 
 3. a severidade, depois das regras 1 a 3, está **acima de Média**. A pré-condição nunca leva
    abaixo de Média, que é a linha "explorável sob pré-condição" da tabela.
 
+Valor que começa por `nenhuma`, mesmo seguido de ressalva (`nenhuma (salvo controle de rede fora do
+repositório)`), conta como `nenhuma`: controle que ninguém viu não é pré-condição.
+
 Com as três, descer é **obrigatório**, não opção; faltando uma, não desce. A regra é mecânica
 pelo mesmo motivo da Regra 4: duas execuções têm de dar a mesma severidade ao mesmo achado. Vale
 para toda categoria, **inclusive CVE em dependência** — a nota publicada fixa a base, e a
@@ -125,7 +128,9 @@ Para cada achado, `avaliador-severidade` devolve:
   `precondicoes` diferente de `nenhuma` traz sempre um item que começa por `Pré-condição:`, com
   o efeito (`Pré-condição: confirmado, desce de Alta para Média`) ou o motivo de não descer
   (`Pré-condição: não soma com a Regra 1`, `Pré-condição: é login`, `Pré-condição: já está em
-  Média`).
+  Média`). Quando a pré-condição é o login, o item começa exatamente por `Pré-condição: é login`:
+  é o único motivo que a conferência aceita para um achado confirmado, com base acima de Média,
+  terminar na própria base (fora o piso do KEV).
 - `severidade_final` — o resultado após todas as regras.
 
 Se nenhuma regra de desempate se aplicar, registre `regras_aplicadas: [nenhuma]` e repita a
@@ -134,7 +139,8 @@ severidade base como final.
 A justificativa vai inteira para o relatório, no campo **Justificativa da severidade** de cada
 achado, e para o JSON. A conferência automática relê a conta: com a base, o veredito, o artefato
 de teste, a autenticação, as pré-condições e o KEV, ela calcula o intervalo em que a severidade
-final pode cair e aponta como divergência o que ficar fora dele.
+final pode cair e aponta como divergência o que ficar fora dele. Aponta também a pré-condição sem
+o item `Pré-condição:`.
 
 ## Exemplos resolvidos
 

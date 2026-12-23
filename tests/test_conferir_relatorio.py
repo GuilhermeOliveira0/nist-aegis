@@ -489,22 +489,24 @@ class TestSeveridade(Projeto):
         self.assertEqual(self.divergencias(achado(severidade="Alta", autenticado="sim", **base, **SQLI)).divergencias, [])
         self.assertEqual(self.divergencias(achado(severidade="Média", artefato_teste="sim", **base, **SQLI)).divergencias, [])
         self.assertEqual(self.divergencias(
-            achado(severidade="Alta", precondicoes="exige proxy mal configurado", **base, **SQLI)).divergencias, [])
+            achado(severidade="Alta", precondicoes="exige proxy mal configurado",
+                   regras_aplicadas=["Pré-condição: confirmado, desce de Crítica para Alta"], **base, **SQLI)).divergencias, [])
         r = self.divergencias(achado(severidade="Baixa", autenticado="sim", **base, **SQLI))
         self.assertDivergencia(r, "INJ-001", "de Alta a Crítica")
 
     def test_precondicao_desce_um_nivel_so_em_confirmado_e_nunca_abaixo_de_media(self):
         """A regra de pré-condições da rubrica: sem isso, o mesmo achado podia sair com duas
         severidades em duas execuções e as duas passavam."""
-        pre = dict(precondicoes="variável de ambiente ausente em execução")
+        pre = dict(precondicoes="variável de ambiente ausente em execução",
+                   regras_aplicadas=["Pré-condição: efeito ou motivo, como o avaliador escreveu"])
         critica = dict(severidade_base="Crítica (CVSS 9.0–10.0) — injeção que expõe todo o banco", **pre)
         r = self.divergencias(achado(severidade="Média", **critica, **SQLI))  # dois níveis: não
-        self.assertDivergencia(r, "INJ-001", "fora do intervalo", "de Alta a Crítica")
+        self.assertDivergencia(r, "INJ-001", "fora do intervalo", "de Alta a Alta")
         alta = dict(severidade_base="Alta (CVSS 7.0–8.9) — CVE-2024-0001, nota 8.1, NVD", pacote="express@4.17.1", **pre)
         cve = dict(ident="DEP-001", categoria="DEP·1", arquivo="package.json", linha=2)
         self.assertEqual(self.divergencias(achado(severidade="Média", **alta, **cve)).divergencias, [])  # vale para CVE
         r = self.divergencias(achado(severidade="Baixa", **alta, **cve))
-        self.assertDivergencia(r, "DEP-001", "de Média a Alta")
+        self.assertDivergencia(r, "DEP-001", "de Média a Média")
         media = dict(severidade_base="Média (CVSS 4.0–6.9) — configuração fraca", **pre)
         r = self.divergencias(achado(severidade="Baixa", **media, **SQLI))  # Média é o piso da pré-condição
         self.assertDivergencia(r, "INJ-001", "de Média a Média")
@@ -515,6 +517,30 @@ class TestSeveridade(Projeto):
         # com login (Regra 3) e pré-condição, cada fator desce uma vez
         com_login = achado(severidade="Média", autenticado="sim", **critica, **SQLI)
         self.assertEqual(self.divergencias(com_login).divergencias, [])
+
+    def test_precondicao_que_nao_desceu_e_acusada_salvo_login(self):
+        """Descer é obrigatório: a base mantida só passa quando o item diz que a pré-condição é login."""
+        critica = dict(severidade_base="Crítica (CVSS 9.0–10.0) — injeção que expõe todo o banco",
+                       precondicoes="exige proxy mal configurado")
+        for motivo in ("não desceu", "já está em Média", "não é login, mantida"):
+            r = self.divergencias(achado(regras_aplicadas=["Pré-condição: " + motivo], **critica, **SQLI))
+            self.assertDivergencia(r, "INJ-001", "de Alta a Alta", "com pré-condição que não é login")
+        for severidade in ("Crítica", "Alta"):  # sem o item, a falta dele é acusada, uma vez só
+            r = self.divergencias(achado(severidade=severidade, **critica, **SQLI))
+            self.assertDivergencia(r, "INJ-001", "não traz o item `Pré-condição:`")
+            self.assertEqual(len(r.divergencias), 1)
+        idor = dict(severidade_base="Alta (CVSS 7.0–8.9) — dado de outro usuário", precondicoes="ter conta",
+                    autenticado="sim", regras_aplicadas=["Regra 3: não se aplica a IDOR", "Pré-condição: é login"])
+        self.assertEqual(self.divergencias(achado("AUTH-001", "AUTH·2", "src/app.js", 2, "Alta", **idor)).divergencias, [])
+        r = self.divergencias(achado("AUTH-001", "AUTH·2", "src/app.js", 2, "Média", **idor))  # login não desce por aqui
+        self.assertDivergencia(r, "AUTH-001", "de Alta a Alta")
+        ressalva = dict(critica, precondicoes="nenhuma (salvo controle de rede fora do repositório)")
+        self.assertEqual(self.divergencias(achado(**ressalva, **SQLI)).divergencias, [])  # ressalva não é condição
+        self.assertDivergencia(self.divergencias(achado(severidade="Alta", **ressalva, **SQLI)), "INJ-001", "de Crítica a Crítica")
+        kev = achado("DEP-001", "DEP·1", "package.json", 2, "Alta", kev=True, pacote="express@4.17.1",
+                     severidade_base="Alta (CVSS 8.1) — CVE-2024-0001, NVD", precondicoes="variável de ambiente ausente",
+                     regras_aplicadas=["Pré-condição: piso de Alta pelo KEV"])
+        self.assertEqual(self.divergencias(kev).divergencias, [])
 
     def test_login_nao_desce_onde_a_regra_3_nao_se_aplica(self):
         base = dict(severidade="Média", severidade_base="Alta (CVSS 7.0–8.9) — dado de outro usuário", autenticado="sim")

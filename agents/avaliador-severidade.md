@@ -76,8 +76,11 @@ exemplos resolvidos. Onde este arquivo e a rubrica parecerem divergir, vale a ru
    pré-condição. Depois das regras 1 a 3, o achado com `precondicoes` diferente de `nenhuma`
    desce **um nível** se, e só se, o veredito é confirmado, a pré-condição não é login e a
    severidade está acima de Média — em qualquer categoria, inclusive CVE em dependência. Com as
-   três condições você desce sempre; faltando uma, nunca. Nos dois casos registre em
-   `regras_aplicadas` um item que comece por `Pré-condição:`, com o efeito ou o motivo.
+   três condições você desce sempre; faltando uma, nunca. Valor que começa por `nenhuma`, mesmo
+   seguido de ressalva, conta como `nenhuma`. Nos dois casos registre em
+   `regras_aplicadas` um item que comece por `Pré-condição:`, com o efeito ou o motivo. Se o
+   motivo é o login, escreva exatamente `Pré-condição: é login`: a conferência automática lê esse
+   item e acusa o achado que não desceu sem ele.
 5. **Piso e teto.** Nenhum ajuste leva abaixo de Baixa nem acima de Crítica.
 6. **Justificativa.** Escreva `severidade_base`, `regras_aplicadas` — em ordem, com o efeito de
    cada uma e as que foram consideradas e não se aplicaram por exceção — e `severidade_final`. Se

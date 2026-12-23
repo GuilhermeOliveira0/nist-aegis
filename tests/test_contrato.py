@@ -190,6 +190,12 @@ class TestRubrica(unittest.TestCase):
             self.assertIn(frase, rubrica)
         avaliador = corrido("agents", "avaliador-severidade.md")
         self.assertIn("desce um nível se, e só se, o veredito é confirmado", avaliador)
+        for texto in (rubrica, avaliador):  # o texto que o conferidor reconhece como motivo
+            self.assertIn("exatamente", texto)
+            self.assertIn("`Pré-condição: é login`", texto)
+            self.assertIn("alor que começa por `nenhuma`, mesmo seguido de ressalva", texto)
+        motivo = cr._motivo_da_precondicao({"regras_aplicadas": ["Regra 3: não se aplica", "Pré-condição: é login"]})
+        self.assertTrue(cr._E_LOGIN.match(motivo))
 
 
 class TestEnumeracoes(unittest.TestCase):

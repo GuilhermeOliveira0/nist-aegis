@@ -41,7 +41,7 @@ o controle violado e correlaciona com CWE e OWASP Top 10:2025.
 | Tabela canônica | CWE ou categoria OWASP diferente do que a tabela dá para a categoria do achado |
 | Evidência | Linha do "Código atual" que não existe no arquivo; arquivo que não existe |
 | Gabarito e contagem | Campo omitido; achado só no JSON ou só no Markdown; contagem que não bate |
-| Severidade | Justificativa ausente; severidade fora do intervalo que a rubrica permite; desconto de superfície autenticada (Regra 3) em IDOR, escalonamento de privilégio, CSRF ou fixação de sessão; Regra 4 (segredo) aplicada fora da categoria ou com origem fora do formato |
+| Severidade | Justificativa ausente; severidade fora do intervalo que a rubrica permite; pré-condição que devia descer a severidade e não desceu, ou sem o motivo registrado; desconto de superfície autenticada (Regra 3) em IDOR, escalonamento de privilégio, CSRF ou fixação de sessão; Regra 4 (segredo) aplicada fora da categoria ou com origem fora do formato |
 | Painel | Linha do painel que falta ou se repete, no relatório ou no JSON; estado diferente entre os dois; linha que nega desvio havendo achado; "sem desvio" sobre categoria não verificada; linha de log (AU, SP 800-92) com "sem desvio" ou "não aplicável" em projeto que não grava log |
 | Segredo | Valor com formato de credencial sem máscara no relatório, no JSON ou nas listas de trabalho de `security-audit/.trabalho/exec-<N>/` |
 

@@ -36,7 +36,12 @@ eval.
   Média. O conferidor passou a acusar os dois níveis de uma vez, a pré-condição somada à Regra 1
   e a descida abaixo de Média.
 - O avaliador registra sempre um item `Pré-condição:` na justificativa, com o efeito ou o
-  motivo de não ter descido.
+  motivo de não ter descido. O conferidor lê esse item: acusa a pré-condição sem ele e o achado
+  confirmado, de base acima de Média, que não desceu sem que o motivo seja `é login` (ou o piso
+  do KEV).
+- `precondicoes` que começa por `nenhuma`, mesmo com ressalva (`nenhuma (salvo controle de rede
+  fora do repositório)`), conta como `nenhuma`. Na auditoria de teste o validador escreveu assim
+  em quatro achados, e a regra ao pé da letra os faria descer.
 
 ### Painel: linha de log em projeto que não grava log
 

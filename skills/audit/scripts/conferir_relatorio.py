@@ -138,6 +138,9 @@ _ENV_DE_DOCKERFILE = re.compile(r"^((?:ENV|ARG)\s+[^\s=]+)\s")
 _CHAVE_COM_CONTEUDO = re.compile(r"PRIVATE KEY-----(?:\\r|\\n|\s)*[A-Za-z0-9+/=]{40,}")
 _SO_CONTEUDO_DE_CHAVE = re.compile(r"^\s*[A-Za-z0-9+/=]{40,}\s*$")
 _DATA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ITEM_DE_PRECONDICAO = re.compile(r"^pré-condição\s*:\s*(.*)$", re.IGNORECASE)
+_SEM_PRECONDICAO = re.compile(r"^nenhuma?\b", re.IGNORECASE)  # também "nenhuma (salvo ...)": a ressalva não é condição
+_E_LOGIN = re.compile(r"^é login\b", re.IGNORECASE)
 
 MARCA_COMPARATIVO = "nist:comparativo"
 MARCA_CONFERENCIA = "nist:conferencia"
@@ -752,12 +755,19 @@ def _conferir_origem(a, r):
                       % (origem, SEVERIDADE_POR_ORIGEM[origem], a["severidade"]))
 
 
+def _motivo_da_precondicao(a):
+    """O que vem depois de `Pré-condição:` em `regras_aplicadas`; None quando o item não existe."""
+    itens = (_ITEM_DE_PRECONDICAO.match(normalizar(str(regra))) for regra in lista(a["regras_aplicadas"]))
+    return next((item.group(1) for item in itens if item), None)
+
+
 def conferir_severidade(achados, r):
     """A justificativa do avaliador tem de estar gravada, e a severidade final tem de caber no
     intervalo que a rubrica permite a partir da base e dos campos de desempate. O teto é a base,
     menos um nível se provável; o piso desconta tudo o que poderia descer — o login só nas
-    categorias em que a Regra 3 se aplica, e a pré-condição, um nível, só em achado confirmado e
-    sem passar de Média para baixo."""
+    categorias em que a Regra 3 se aplica. A pré-condição desce um nível, só em achado confirmado e
+    sem passar de Média para baixo; como descer é obrigatório, ela baixa também o teto. Só não
+    desce a que é login, e o campo é texto livre: quem diz isso é o item `Pré-condição:`."""
     for a in achados:
         final = NIVEL.get(a.get("severidade"))
         if final is None:
@@ -779,18 +789,26 @@ def conferir_severidade(achados, r):
             continue
         provavel = 1 if str(a.get("veredito", "")).lower().startswith("prov") else 0
         login = 1 if a["autenticado"] == "sim" and a["codigo"] not in SEM_DESCONTO_DE_LOGIN else 0
-        piso = base - provavel - (2 if a["artefato_teste"] == "sim" else 0) - login
-        tem_precondicao = str(a["precondicoes"]).strip().lower().rstrip(".") not in ("nenhuma", "nenhum")
-        if tem_precondicao and not provavel and piso > NIVEL["Média"]:
+        piso, teto = base - provavel - (2 if a["artefato_teste"] == "sim" else 0) - login, base - provavel
+        tem_precondicao = not _SEM_PRECONDICAO.match(str(a["precondicoes"]).strip())
+        motivo = _motivo_da_precondicao(a) if tem_precondicao else None
+        if tem_precondicao and motivo is None:
+            r.divergencia(a["id"], "há pré-condição, mas `regras_aplicadas` não traz o item `Pré-condição:` com o "
+                                   "efeito ou o motivo de não descer")
+        desce = tem_precondicao and not provavel and not _E_LOGIN.match(motivo or "")
+        if desce and piso > NIVEL["Média"]:
             piso -= 1  # a incerteza do provável já desceu pela Regra 1: não conta duas vezes
+        if desce and motivo is not None and teto > NIVEL["Média"]:
+            teto -= 1  # sem o item não dá para saber se era login: a falta dele já foi acusada
         minimo_kev = NIVEL["Alta"] if a.get("kev") else NIVEL["Baixa"]
-        piso, teto = max(piso, minimo_kev), max(base - provavel, minimo_kev)
+        piso, teto = max(piso, minimo_kev), max(teto, minimo_kev)
         if not piso <= final <= teto:
             r.divergencia(a["id"], "severidade %s fora do intervalo que a rubrica permite (de %s a %s) para base %s, "
-                                   "veredito %s, artefato_teste %s, autenticado %s%s" % (
+                                   "veredito %s, artefato_teste %s, autenticado %s%s%s" % (
                                        a["severidade"], SEVERIDADES[piso - 1], SEVERIDADES[teto - 1],
                                        SEVERIDADES[base - 1], uma_linha(a.get("veredito"), 20),
                                        uma_linha(a["artefato_teste"], 20), uma_linha(a["autenticado"], 20),
+                                       ", com pré-condição que não é login" if desce else "",
                                        " e CVE no KEV" if a.get("kev") else ""))
 
 

@@ -182,7 +182,7 @@ validados:
       - passo: 4
         descricao: <payload concreto e o efeito, ou como o atacante aproveita o construto>
     justificativa: <texto citando os passos 1, 2 e 3 da trilha>
-    precondicoes: <o que precisa ser verdade para explorar, ou "nenhuma">
+    precondicoes: <o que precisa ser verdade para explorar, ou só "nenhuma"; ressalva sobre controle fora do repositório vai em `justificativa`>
     autenticado: sim | nao | indeterminado
     artefato_teste: sim | nao
     origem_segredo: producao | nao_producao | indeterminada | nao_aplicavel
