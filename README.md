@@ -42,8 +42,8 @@ o controle violado e correlaciona com CWE e OWASP Top 10:2025.
 | Evidência | Linha do "Código atual" que não existe no arquivo; arquivo que não existe |
 | Gabarito e contagem | Campo omitido; achado só no JSON ou só no Markdown; contagem que não bate |
 | Severidade | Justificativa ausente; severidade fora do intervalo que a rubrica permite; desconto de superfície autenticada (Regra 3) em IDOR, escalonamento de privilégio, CSRF ou fixação de sessão; Regra 4 (segredo) aplicada fora da categoria ou com origem fora do formato |
-| Painel | Linha do painel que falta ou se repete, no relatório ou no JSON; estado diferente entre os dois; linha que nega desvio havendo achado; "sem desvio" sobre categoria não verificada |
-| Segredo | Valor com formato de credencial sem máscara no relatório ou no JSON |
+| Painel | Linha do painel que falta ou se repete, no relatório ou no JSON; estado diferente entre os dois; linha que nega desvio havendo achado; "sem desvio" sobre categoria não verificada; linha de log (AU, SP 800-92) com "sem desvio" ou "não aplicável" em projeto que não grava log |
+| Segredo | Valor com formato de credencial sem máscara no relatório, no JSON ou nas listas de trabalho de `security-audit/.trabalho/exec-<N>/` |
 
 O script sai com **0** (nenhuma divergência), **1** (há divergências), **2** (argumento inválido
 ou arquivo ilegível; nada foi alterado) ou **3** (erro do próprio script: a conferência não
@@ -86,8 +86,12 @@ verificáveis por leitura.
 - `cacador-config-infra` — container, imagem sem pin, segredo em imagem ou IaC, depurador exposto, CORS, headers, debug, stack trace, bucket público, IaC, pipeline de CI/CD.
 - `cacador-dependencias` — vulnerabilidade em dependência direta e transitiva, pacote malicioso, versão sem pin, lockfile ausente, fonte fora do registro, abandonada, licença.
 - `validador-falsos-positivos` — confere a evidência, valida com ou sem fluxo de dado, emite veredito.
-- `avaliador-severidade` — rubrica com faixas CVSS 3.1 e cinco regras de desempate. Único que atribui severidade.
+- `avaliador-severidade` — rubrica com faixas CVSS 3.1, cinco regras de desempate e a regra de pré-condições. Único que atribui severidade.
 - `redator-relatorio` — grava o relatório e o JSON. A comparação definitiva com a execução anterior é do script de conferência.
+
+O validador e o avaliador gravam a própria lista em `security-audit/.trabalho/exec-<N>/` e
+devolvem um recibo; a etapa seguinte lê o arquivo. As listas não passam pela conversa, onde
+teriam de ser copiadas à mão. O mapeador e os caçadores continuam só com ferramentas de leitura.
 
 ## Instalação
 
@@ -182,7 +186,8 @@ modelo menor deixa passar falha ou gera falso positivo. `validador-falsos-positi
 alto no uso comum, máximo em projeto crítico.
 
 A auditoria dispara pelo menos nove subagentes. Referência: o projeto de teste do eval, com 7
-arquivos, consumiu cerca de 720 mil tokens somando os subagentes e levou uns 40 minutos. Em
+arquivos, consumiu cerca de 920 mil tokens somando os subagentes e levou 1 hora e 10 minutos na
+versão 1.3.0 (24 achados). Em
 projeto grande, `--diff <branch>` ou um subdiretório reduzem o custo.
 
 ## Privacidade

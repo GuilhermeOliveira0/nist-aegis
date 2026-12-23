@@ -124,6 +124,74 @@ class TestModelosDoRelatorio(unittest.TestCase):
         self.assertEqual((set(do_esqueleto), repetidas), (identidades, []))
 
 
+class TestLinhasDeLog(unittest.TestCase):
+    def test_gabarito_e_conferidor_decidem_pela_mesma_categoria(self):
+        """O gabarito manda o redator olhar a CRYPTO·11; o conferidor olha as categorias que
+        alimentam a linha sem condição. Se a tabela mudar, os dois passam a discordar."""
+        de_log = [linha for linha in cr.LINHAS_DO_PAINEL if cr.identidade_da_linha(linha) in cr.LINHAS_DE_LOG]
+        self.assertEqual(de_log, ["SP 800-53 Rev. 5 — AU", "SP 800-92"])
+        for linha in de_log:
+            self.assertEqual(cr.categorias_da_linha(linha, TABELA)[1], {"CRYPTO·11"}, linha)
+        gabarito = corrido("skills", "audit", "references", "report-template.md")
+        self.assertIn("(`SP 800-53 Rev. 5 — AU` e `SP 800-92`), também quando a CRYPTO·11 está `sem_superficie`", gabarito)
+        self.assertIn("CRYPTO·11 `sem_superficie`", corrido("agents", "redator-relatorio.md"))
+
+
+class TestFerramentasDosAgentes(unittest.TestCase):
+    """O campo `tools` é a única restrição de verdade sobre um subagente. Quem lê o código
+    auditado em busca de falha não grava; ninguém roda comando nem edita arquivo."""
+    GRAVAM = {"validador-falsos-positivos", "avaliador-severidade", "redator-relatorio"}
+
+    def test_ninguem_roda_comando_e_so_tres_gravam(self):
+        agentes = sorted(nome[:-3] for nome in os.listdir(os.path.join(RAIZ, "agents")) if nome.endswith(".md"))
+        self.assertEqual(len(agentes), 9)
+        for nome in agentes:
+            declaradas = re.findall(r"(?m)^tools: (.+)$", ler("agents", nome + ".md"))
+            self.assertEqual(len(declaradas), 1, nome)
+            ferramentas = {f.strip() for f in declaradas[0].split(",")}
+            esperadas = {"Read", "Grep", "Glob"} | ({"Write"} if nome in self.GRAVAM else set())
+            self.assertEqual(ferramentas, esperadas, nome)
+
+    def test_documentos_dizem_quem_grava(self):
+        for partes in (("PERMISSIONS.md",), ("skills", "audit", "SKILL.md")):
+            texto = corrido(*partes)
+            for nome in self.GRAVAM:
+                self.assertIn("`%s`" % nome, texto, "%s não cita %s" % (partes[-1], nome))
+
+
+class TestPassagemPorArquivo(unittest.TestCase):
+    def test_quem_grava_e_quem_le_usam_os_mesmos_nomes(self):
+        """A lista só chega à etapa seguinte se o nome que um agente grava for o que o outro lê."""
+        skill = corrido("skills", "audit", "SKILL.md")
+        validador, avaliador, redator = (corrido("agents", nome + ".md") for nome in (
+            "validador-falsos-positivos", "avaliador-severidade", "redator-relatorio"))
+        for nome, textos in (("`validados.yaml`", (skill, validador, avaliador)),
+                             ("`descartados.yaml`", (skill, validador, redator)),
+                             ("`severizados.yaml`", (skill, avaliador, redator)),
+                             ("security-audit/.trabalho/exec-<N>/", (skill, validador, avaliador, redator))):
+            for texto in textos:
+                self.assertIn(nome, texto)
+        for texto in (validador, avaliador):
+            self.assertIn("gravado: sim | nao", texto)
+            self.assertIn("só se ela estiver dentro de `security-audit/.trabalho/`", texto)
+        self.assertIn("`gravado: nao`", skill)
+
+    def test_redator_nao_consulta_o_conferidor(self):
+        self.assertIn("Não abra `conferir_relatorio.py` nem nenhum outro script do plugin", corrido("agents", "redator-relatorio.md"))
+
+
+class TestRubrica(unittest.TestCase):
+    def test_regra_de_pre_condicoes_e_a_que_o_conferidor_calcula(self):
+        """Um nível, só em confirmado, nunca abaixo de Média: a rubrica e o avaliador dizem o
+        que `conferir_severidade` cobra."""
+        rubrica = corrido("skills", "audit", "references", "severity-rubric.md")
+        for frase in ("desce um nível, uma única vez", "o veredito é confirmado", "está acima de Média",
+                      "inclusive CVE em dependência", "descer é obrigatório"):
+            self.assertIn(frase, rubrica)
+        avaliador = corrido("agents", "avaliador-severidade.md")
+        self.assertIn("desce um nível se, e só se, o veredito é confirmado", avaliador)
+
+
 class TestEnumeracoes(unittest.TestCase):
     def test_status_de_cobertura_dos_cacadores(self):
         for nome in CACADORES:

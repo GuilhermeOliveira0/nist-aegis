@@ -73,6 +73,11 @@ def relatorio_certo():
              "origem_segredo": "indeterminada", "severidade_base": "não se aplica — Regra 4",
              "regras_aplicadas": ["Regra 4: origem indeterminada, Crítica fixa"]},
         ],
+        "painel": [
+            {"linha": "SP 800-53 Rev. 5 — SI", "estado": "Sem desvio no escopo analisado"},
+            {"linha": "SP 800-53 Rev. 5 — AU", "estado": "Não avaliado — o projeto não grava log"},
+            {"linha": "SP 800-92", "estado": "Não avaliado — o projeto não grava log"},
+        ],
     }
 
 
@@ -112,6 +117,10 @@ ERRADOS = {
     "regra-4-coerente": [
         com(lambda d: d["achados"][1].update(severidade="Alta")),
         com(lambda d: d["achados"][1].update(origem_segredo="nao_aplicavel")),
+    ],
+    "painel-de-log-nao-nega-desvio": [
+        com(lambda d: d["painel"][1].update(estado="Sem desvio no escopo analisado")),
+        com(lambda d: d["painel"][2].update(estado="Não aplicável — superfície ausente: log")),
     ],
     "justificativa-de-severidade-no-json": [
         com(lambda d: [a.update(regras_aplicadas=[]) for a in d["achados"]]),

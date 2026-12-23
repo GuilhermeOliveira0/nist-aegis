@@ -88,9 +88,22 @@ A regra é mecânica, para que duas execuções deem a mesma severidade ao mesmo
 **Regra 5 — Empate residual.** Empate que sobreviva às regras acima resolve para a severidade
 **mais alta** entre as candidatas.
 
-**Pré-condições.** `precondicoes` só desce a severidade pelo critério "explorável sob
-pré-condição" da linha Média, e só quando a pré-condição não é "ter conta" ou "estar
-autenticado" — o login é tratado apenas pela Regra 3. Cada fator desce no máximo uma vez.
+**Pré-condições.** A base é enquadrada pelo impacto, **sem** contar a pré-condição: ela entra só
+por esta regra, depois das regras 1 a 3. Achado com `precondicoes` diferente de `nenhuma` desce
+**um nível, uma única vez**, quando valem as três condições:
+
+1. o veredito é **confirmado**. Achado provável já desceu pela Regra 1, e a mesma incerteza não
+   conta duas vezes: a pré-condição não soma;
+2. a pré-condição não é "ter conta" nem "estar autenticado" — o login é tratado só pela Regra 3;
+3. a severidade, depois das regras 1 a 3, está **acima de Média**. A pré-condição nunca leva
+   abaixo de Média, que é a linha "explorável sob pré-condição" da tabela.
+
+Com as três, descer é **obrigatório**, não opção; faltando uma, não desce. A regra é mecânica
+pelo mesmo motivo da Regra 4: duas execuções têm de dar a mesma severidade ao mesmo achado. Vale
+para toda categoria, **inclusive CVE em dependência** — a nota publicada fixa a base, e a
+condição que o projeto precisa satisfazer para o CVE valer é pré-condição. Não vale para segredo
+exposto (Regra 4) nem para pacote malicioso, e o piso de Alta do KEV prevalece. Cada fator desce
+no máximo uma vez.
 
 ## Piso e teto
 
@@ -108,7 +121,11 @@ Para cada achado, `avaliador-severidade` devolve:
   recebe base, o valor é `não se aplica — Regra 4`.
 - `regras_aplicadas` — a lista das regras de desempate acionadas, em ordem, com o efeito de
   cada uma (ex.: `Regra 1: provável, desce de Alta para Média`), e as que foram consideradas e
-  **não** se aplicaram por exceção (ex.: `Regra 3: não se aplica a IDOR`).
+  **não** se aplicaram por exceção (ex.: `Regra 3: não se aplica a IDOR`). Achado com
+  `precondicoes` diferente de `nenhuma` traz sempre um item que começa por `Pré-condição:`, com
+  o efeito (`Pré-condição: confirmado, desce de Alta para Média`) ou o motivo de não descer
+  (`Pré-condição: não soma com a Regra 1`, `Pré-condição: é login`, `Pré-condição: já está em
+  Média`).
 - `severidade_final` — o resultado após todas as regras.
 
 Se nenhuma regra de desempate se aplicar, registre `regras_aplicadas: [nenhuma]` e repita a
@@ -131,6 +148,11 @@ final pode cair e aponta como divergência o que ficar fora dele.
 | Escalonamento vertical confirmado por usuário comum | Alta | Regra 3 não se aplica a escalonamento | Alta |
 | Cadastro público aceita `role=admin` da requisição | Crítica | Nenhuma | Crítica |
 | ECB com chave fixa protegendo token de sessão, confirmado | Alta | Nenhuma | Alta |
+| SQL injection confirmada, explorável só com o proxy mal configurado | Crítica | Pré-condição | Alta |
+| SQL injection provável, com a mesma pré-condição | Crítica | Regra 1; pré-condição não soma | Alta |
+| SQL injection confirmada atrás de login, com pré-condição que não é login | Crítica | Regra 3, pré-condição | Média |
+| XSS refletido confirmado, com pré-condição | Média | Pré-condição não leva abaixo de Média | Média |
+| CVE 8.1 em dependência, confirmado, que só vale com uma variável de ambiente ausente | Alta | Pré-condição | Média |
 | CVE 7.5 em dependência transitiva, alcançabilidade indeterminada | Alta | Regra 1 | Média |
 | CVE 9.8 no KEV em dependência, provável | Crítica | Regra 1, piso de Alta pelo KEV | Alta |
 | CVE 6.5 no KEV em dependência só de desenvolvimento | Média | Regra 2 desceria para Baixa; piso de Alta pelo KEV | Alta |

@@ -1,5 +1,60 @@
 # Changelog
 
+## 1.3.1 — 2026-12-23
+
+Quatro ajustes que saíram da primeira auditoria completa com a 1.3.0, no projeto de teste do
+eval.
+
+### Listas entre etapas passam por arquivo
+
+- O validador e o avaliador gravam a própria lista em `security-audit/.trabalho/exec-<N>/`
+  (`validados.yaml`, `descartados.yaml`, `severizados.yaml`) e devolvem um recibo: arquivos
+  gravados, contagem e o destino ou a severidade de cada ID. A etapa seguinte lê o arquivo.
+  Antes, o orquestrador recebia a lista na conversa e tinha de copiá-la inteira para a etapa
+  seguinte: no teste foram 84 KB e 103 KB para 24 achados, tamanho em que um campo se altera ou
+  a lista é cortada sem aviso.
+- O orquestrador fecha a conta por ID no recibo e confere o recibo contra os arquivos. Cada
+  execução usa uma pasta `exec-<N>` nova; arquivo de execução anterior não é lido.
+- Para isso os dois agentes passam a ter `Write`, limitado por instrução aos arquivos da própria
+  saída. O mapeador e os caçadores continuam só com leitura, e nenhum subagente tem `Bash` nem
+  `Edit` — agora conferido por teste de contrato. Agente que não consegue gravar devolve a lista
+  na mensagem, como antes, e diz o motivo.
+- Como as listas agora ficam em disco, o conferidor também procura valor com formato de
+  credencial sem máscara nos arquivos de `.trabalho/exec-<N>/`, e a skill manda mascará-lo ali.
+- Não muda: a lista dos caçadores para o validador segue pela conversa. Ali o validador
+  reconfere cada trecho no disco, e dar escrita aos cinco caçadores não compensa.
+
+### Regra de pré-condições sem margem
+
+- A rubrica dizia por onde uma pré-condição podia descer a severidade, sem dizer quando descia
+  nem se valia para CVE em dependência; o conferidor aceitava dois resultados para o mesmo
+  achado. Agora: achado **confirmado**, com pré-condição que não é login e severidade acima de
+  Média, desce **um nível**, sempre; fora disso, não desce. Vale para toda categoria, inclusive
+  CVE em dependência. Achado provável já desceu pela Regra 1 e não desce de novo.
+- A base é enquadrada pelo impacto, sem contar a pré-condição.
+- **Muda resultado:** falha de base Crítica com pré-condição termina em Alta; a 1.3.0 aceitava
+  Média. O conferidor passou a acusar os dois níveis de uma vez, a pré-condição somada à Regra 1
+  e a descida abaixo de Média.
+- O avaliador registra sempre um item `Pré-condição:` na justificativa, com o efeito ou o
+  motivo de não ter descido.
+
+### Painel: linha de log em projeto que não grava log
+
+- Nas linhas `SP 800-53 Rev. 5 — AU` e `SP 800-92`, projeto que não grava log (CRYPTO·11 em
+  `sem_superficie`) sai como `Não avaliado`, com o motivo: a ausência de registro de eventos de
+  segurança (AU-2) não é caçada. Antes a linha podia sair `Sem desvio no escopo analisado`, com
+  a ressalva só na coluna de cobertura. O conferidor acusa `Sem desvio` e `Não aplicável` nesse
+  caso.
+- O gabarito deixou de dizer que a ausência de log "é o que a linha de AU avalia": nenhuma
+  categoria avalia isso.
+
+### Redator não consulta o conferidor
+
+- O redator é instruído a não abrir `conferir_relatorio.py` nem outro script do plugin: quem
+  escreve não consulta quem confere. No teste ele leu o script para acertar o formato.
+- O que ele foi buscar lá está agora no gabarito: o formato que a conferência aceita no campo
+  "Código atual" (linha do arquivo, máscara, reticências para linhas puladas, linha cortada).
+
 ## 1.3.0 — 2026-12-22
 
 Revisão do que podia passar despercebido ou sair inventado numa auditoria. O que era conferível

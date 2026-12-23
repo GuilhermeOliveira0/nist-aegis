@@ -84,6 +84,8 @@ def painel_coerente(achados, status):
             painel[linha] = "Desvio (maior severidade: %s)" % cr.SEVERIDADES[max(dos_achados) - 1]
         elif not sempre | condicionais or "nao_verificada" in {status[codigo] for codigo in sempre}:
             painel[linha] = "Não avaliado — nada verificado nesta linha"
+        elif cr.identidade_da_linha(linha) in cr.LINHAS_DE_LOG and {status[c] for c in sempre} == {"sem_superficie"}:
+            painel[linha] = "Não avaliado — o projeto não grava log; ausência de registro (AU-2) não é caçada"
         else:
             painel[linha] = "Sem desvio no escopo analisado"
     return painel
@@ -487,9 +489,32 @@ class TestSeveridade(Projeto):
         self.assertEqual(self.divergencias(achado(severidade="Alta", autenticado="sim", **base, **SQLI)).divergencias, [])
         self.assertEqual(self.divergencias(achado(severidade="Média", artefato_teste="sim", **base, **SQLI)).divergencias, [])
         self.assertEqual(self.divergencias(
-            achado(severidade="Média", precondicoes="exige proxy mal configurado", **base, **SQLI)).divergencias, [])
+            achado(severidade="Alta", precondicoes="exige proxy mal configurado", **base, **SQLI)).divergencias, [])
         r = self.divergencias(achado(severidade="Baixa", autenticado="sim", **base, **SQLI))
         self.assertDivergencia(r, "INJ-001", "de Alta a Crítica")
+
+    def test_precondicao_desce_um_nivel_so_em_confirmado_e_nunca_abaixo_de_media(self):
+        """A regra de pré-condições da rubrica: sem isso, o mesmo achado podia sair com duas
+        severidades em duas execuções e as duas passavam."""
+        pre = dict(precondicoes="variável de ambiente ausente em execução")
+        critica = dict(severidade_base="Crítica (CVSS 9.0–10.0) — injeção que expõe todo o banco", **pre)
+        r = self.divergencias(achado(severidade="Média", **critica, **SQLI))  # dois níveis: não
+        self.assertDivergencia(r, "INJ-001", "fora do intervalo", "de Alta a Crítica")
+        alta = dict(severidade_base="Alta (CVSS 7.0–8.9) — CVE-2024-0001, nota 8.1, NVD", pacote="express@4.17.1", **pre)
+        cve = dict(ident="DEP-001", categoria="DEP·1", arquivo="package.json", linha=2)
+        self.assertEqual(self.divergencias(achado(severidade="Média", **alta, **cve)).divergencias, [])  # vale para CVE
+        r = self.divergencias(achado(severidade="Baixa", **alta, **cve))
+        self.assertDivergencia(r, "DEP-001", "de Média a Alta")
+        media = dict(severidade_base="Média (CVSS 4.0–6.9) — configuração fraca", **pre)
+        r = self.divergencias(achado(severidade="Baixa", **media, **SQLI))  # Média é o piso da pré-condição
+        self.assertDivergencia(r, "INJ-001", "de Média a Média")
+        # provável já desceu pela Regra 1: a pré-condição não soma
+        self.assertEqual(self.divergencias(achado(severidade="Alta", veredito="Provável", **critica, **SQLI)).divergencias, [])
+        r = self.divergencias(achado(severidade="Média", veredito="Provável", **critica, **SQLI))
+        self.assertDivergencia(r, "INJ-001", "de Alta a Alta")
+        # com login (Regra 3) e pré-condição, cada fator desce uma vez
+        com_login = achado(severidade="Média", autenticado="sim", **critica, **SQLI)
+        self.assertEqual(self.divergencias(com_login).divergencias, [])
 
     def test_login_nao_desce_onde_a_regra_3_nao_se_aplica(self):
         base = dict(severidade="Média", severidade_base="Alta (CVSS 7.0–8.9) — dado de outro usuário", autenticado="sim")
@@ -593,6 +618,23 @@ class TestPainel(Projeto):
         sem["CONF·4"] = sem["CONF·1"]
         self.assertEqual(self.painel("SP 800-190", "Não aplicável — superfície ausente: container", cobertura=sem).divergencias, [])
 
+    def test_linha_de_log_nao_nega_desvio_em_projeto_que_nao_grava_log(self):
+        """Ausência de registro de eventos de segurança (AU-2) não é caçada: sem log no projeto,
+        "sem desvio" e "não aplicável" dizem mais do que a auditoria olhou."""
+        sem_log = {"CRYPTO·11": ("sem_superficie", "nenhuma chamada de log no escopo (Grep)")}
+        for linha in ("SP 800-53 Rev. 5 — AU", "SP 800-92"):
+            for estado in ("Sem desvio no escopo analisado", "Não aplicável — superfície ausente: log"):
+                r = self.painel(linha, estado, cobertura=sem_log)
+                self.assertDivergencia(r, "painel %s" % linha, "o projeto não grava log", "`Não avaliado`")
+            self.assertEqual(self.painel(linha, "Não avaliado — o projeto não grava log", cobertura=sem_log).divergencias, [])
+            self.assertEqual(self.painel(linha, "Sem desvio no escopo analisado").divergencias, [])  # há log, sem achado
+        # o painel que o gabarito manda escrever para esse projeto passa inteiro
+        self.assertEqual(self.rodada(D1, [achado(**SQLI)], cobertura=sem_log)[0].divergencias, [])
+        # só as linhas de log: outra linha com tudo sem superfície continua "não aplicável"
+        sem_container = {c: ("sem_superficie", "nenhum Dockerfile no escopo (Glob)") for c in ("CONF·1", "CONF·2", "CONF·3", "CONF·4")}
+        r = self.painel("SP 800-190", "Não aplicável — superfície ausente: container", cobertura=sem_container)
+        self.assertEqual(r.divergencias, [])
+
     def test_linha_sem_categoria_so_pode_ser_nao_avaliada(self):
         self.assertEqual(self.painel("SP 800-218 PW.7", "Não avaliado — prática de processo").divergencias, [])
         r = self.painel("SP 800-218 PW.7", "Sem desvio no escopo analisado")
@@ -619,6 +661,20 @@ class TestSegredo(Projeto):
         self.assertEqual(r.divergencias, [])
         r, _, _ = self.rodada(D2, [pem], codigos={"CRYPTO-002": [cabecalho, "A" * 64]})
         self.assertDivergencia(r, "chave privada sem máscara")
+
+    def test_valor_sem_mascara_em_lista_de_trabalho_e_acusado_sem_ser_repetido(self):
+        """O validador e o avaliador gravam em .trabalho/exec-<N>/; o que fica ali fica em disco."""
+        mascarado = [segredo("CRYPTO-001", "config.py", 1)]
+        escrever(self.raiz, "security-audit/.trabalho/exec-1/validados.yaml", "validados:\n  - id: CRYPTO-001\n")
+        escrever(self.raiz, "security-audit/.trabalho/inventario.json", '{"nota": "%s"}\n' % CHAVE_2)
+        r, _, _ = self.rodada(D1, mascarado, codigos={"CRYPTO-001": [MASCARA]})
+        self.assertEqual(r.divergencias, [])  # lista limpa não acusa; fora de exec-<N> não é lista de agente
+        escrever(self.raiz, "security-audit/.trabalho/exec-2/severizados.yaml",
+                 'severizados:\n  - id: CRYPTO-001\n    trecho: API_KEY = "%s"\n' % CHAVE_1)
+        r, dados, _ = self.rodada(D2, mascarado, codigos={"CRYPTO-001": [MASCARA]})
+        self.assertDivergencia(r, ".trabalho/exec-2/severizados.yaml linha 3", "chave do Stripe sem máscara")
+        self.assertEqual(len(r.divergencias), 1)
+        self.assertNotIn(CHAVE_1, json.dumps(dados["conferencia"]))
 
     def test_ancora_de_segredo_nao_depende_do_valor(self):
         _, dados, _ = self.rodada(D1, [segredo("CRYPTO-001", "config.py", 1)], codigos={"CRYPTO-001": [MASCARA]})

@@ -49,7 +49,7 @@ execução anterior. O que ele aponta vai para o relatório e para o usuário, n
    `.gitignore` da própria pasta e os arquivos de trabalho em `security-audit/.trabalho/`. O
    `.gitignore` do projeto não é tocado.
 2. **Segredo encontrado nunca tem seu valor impresso** — nem no relatório, nem no JSON, nem nas
-   mensagens entre etapas, nem na resposta ao usuário. A máscara é o tipo, o prefixo público do
+   mensagens entre etapas, nem nos arquivos de trabalho, nem na resposta ao usuário. A máscara é o tipo, o prefixo público do
    provedor quando existir e o comprimento (`AKIA…(20 caracteres)`); senha e formato
    desconhecido não mostram nenhum caractere (`<valor com 30 caracteres>`). A instrução é
    rotacionar imediatamente. Limite honesto: o valor aparece nas leituras de arquivo que ficam no
@@ -57,9 +57,11 @@ execução anterior. O que ele aponta vai para o relatório e para o usuário, n
    mascarado; quem precisar de garantia total deve auditar em ambiente descartável.
 3. Chaves de API usadas pela própria skill vêm de variável de ambiente; jamais hardcoded em
    arquivo versionado.
-4. **Nenhum subagente executa comando.** Os subagentes de leitura recebem só `Read`, `Grep` e
-   `Glob`; o `redator-relatorio`, também `Write`, limitado a `security-audit/`. Scripts rodam só
-   pelo orquestrador, e só os deste plugin.
+4. **Nenhum subagente executa comando.** O mapeador e os cinco caçadores recebem só `Read`,
+   `Grep` e `Glob`. O `validador-falsos-positivos` e o `avaliador-severidade` têm também `Write`,
+   só para gravar a própria lista na pasta de trabalho da execução, dentro de
+   `security-audit/.trabalho/`; o `redator-relatorio`, `Write` limitado a `security-audit/`.
+   Scripts rodam só pelo orquestrador, e só os deste plugin.
 5. `node_modules`, `.venv`, `venv`, `vendor`, `dist`, `build`, `.git`, `target` e
    `security-audit` ficam fora do escopo por padrão.
 6. Severidade é atribuída **somente** por `avaliador-severidade`. Caçador não pontua.
@@ -266,33 +268,57 @@ git, nem rodando comando — para resolvê-la. Repasse a pendência na consolida
 
 ### Etapa 4 — Validação (sequencial)
 
-Invoque `nist:validador-falsos-positivos` com a lista consolidada, o total de candidatos, a lista
-de IDs, o mapa e os caminhos do inventário e do `sca.json` — só os que foram gerados nesta
-execução. Ele devolve cada candidato com veredito **confirmado**, **provável** ou
-**descartado**, com justificativa, e uma `contagem`.
+**As listas do validador e do avaliador passam por arquivo, não pela conversa.** Cada achado
+validado ocupa alguns milhares de caracteres, e uma lista de dezenas deles não é coisa que você
+consiga copiar para a etapa seguinte sem risco de cortar ou alterar um campo. Por isso cada um
+dos dois grava a própria lista em arquivo e devolve só um **recibo**; a etapa seguinte lê o
+arquivo. Você não copia nem reescreve a lista: confere os IDs e passa adiante o caminho.
 
-**Feche a conta por ID, não pela soma.** Percorra a sua lista de IDs: cada um tem de aparecer
-exatamente uma vez — como `id` de um validado, em `ids_fundidos` de um validado, ou como `id` de
-um descartado. Soma que bate com um ID faltando e outro repetido esconde um candidato. Havendo
-ID sem destino ou em dois destinos, peça **uma** vez ao validador que dê conta deles, citando os
-IDs. O que continuar sem destino segue para o redator como "candidato sem destino informado" e
-vai para o Apêndice B — não é omitido nem descartado por você.
+**Pasta de trabalho desta execução.** Antes de acionar o validador, liste com Glob
+`security-audit/.trabalho/exec-*/*` e escolha `security-audit/.trabalho/exec-<N>/`, com o menor
+N, a partir de 1, que ainda não aparece. Pasta `exec-` que já existe é de outra execução: não é
+lida nem reaproveitada.
+
+Invoque `nist:validador-falsos-positivos` com a lista consolidada, o total de candidatos, a lista
+de IDs, o mapa, os caminhos do inventário e do `sca.json` — só os que foram gerados nesta
+execução — e a pasta de trabalho. Ele dá a cada candidato veredito **confirmado**, **provável**
+ou **descartado**, com justificativa, grava `validados.yaml` e `descartados.yaml` na pasta e
+devolve o recibo: os arquivos gravados, a `contagem` e o destino de cada ID recebido.
+
+**Feche a conta por ID, não pela soma.** Percorra a sua lista de IDs contra o `destino` do
+recibo: cada um tem de aparecer exatamente uma vez — como validado, como fundido em outro ou
+como descartado. Soma que bate com um ID faltando e outro repetido esconde um candidato. Depois
+confira o recibo contra os arquivos: com Grep por `^\s*- id: ` **em cada arquivo do recibo, pelo
+caminho do arquivo** (busca na pasta não enxerga arquivo ignorado pelo git), os IDs dados como
+validados estão nos arquivos de `validados`, e os descartados, em `descartados.yaml`; os
+fundidos aparecem na linha `ids_fundidos` do achado que os absorveu. Havendo ID sem destino ou
+em dois destinos, arquivo do recibo que não existe ou ID que não está no arquivo, peça **uma**
+vez ao validador que dê conta deles, citando os IDs. O que continuar sem destino
+segue para o redator como "candidato sem destino informado" e vai para o Apêndice B — não é
+omitido nem descartado por você.
+
+Recibo com `gravado: nao` traz a lista inteira na própria mensagem e o motivo de não ter
+gravado: registre o motivo para o Apêndice B e, nas etapas seguintes, repasse a lista **como
+veio**, no lugar do caminho.
 
 ### Etapa 5 — Triagem (sequencial)
 
-Invoque `nist:avaliador-severidade` com a lista `validados` **exatamente como o validador a
-devolveu**. Não resuma, não reescreva campo e não acrescente comentário a `origem_segredo`,
-`evidencia_origem`, `autenticado`, `artefato_teste` ou `precondicoes`: é por esses campos que a
-severidade é decidida, e um parêntese seu muda o resultado. Ele aplica
-`references/severity-rubric.md` e devolve cada achado com severidade e justificativa. Confira
-que todo ID enviado voltou em `severizados`. Não atribua severidade você mesmo em nenhuma
-hipótese.
+Invoque `nist:avaliador-severidade` com os caminhos dos arquivos de `validados`, como o recibo do
+validador os trouxe, e a pasta de trabalho. A lista chega a ele **exatamente como o validador a
+gravou**: você não resume, não reescreve campo e não acrescenta comentário a `origem_segredo`,
+`evidencia_origem`, `autenticado`, `artefato_teste` ou `precondicoes` — nem no arquivo, nem na
+mensagem. É por esses campos que a severidade é decidida, e um parêntese seu muda o resultado.
+Ele aplica `references/severity-rubric.md`, grava `severizados.yaml` na pasta e devolve o recibo:
+os arquivos gravados, a `contagem` e a severidade final de cada ID. Confira que todo ID enviado
+voltou — no recibo e, com Grep por `^\s*- id: ` em cada arquivo dele, nos arquivos. Não atribua
+severidade você mesmo em nenhuma hipótese.
 
 ### Etapa 6 — Relatório (sequencial)
 
-Invoque `nist:redator-relatorio` com: os achados severizados, como o avaliador os devolveu, e a
-contagem; os descartados; `candidatos_recebidos`, a lista de IDs da Etapa 3; o mapa, com
-`fora_de_superficie`, e o caminho do inventário; a cobertura, como os caçadores a devolveram, e
+Invoque `nist:redator-relatorio` com: os caminhos dos arquivos de `severizados` e de
+`descartados`, como os recibos os trouxeram, e as duas contagens; `candidatos_recebidos`, a
+lista de IDs da Etapa 3; o mapa, com `fora_de_superficie`, e o caminho do inventário; a
+cobertura, como os caçadores a devolveram, e
 os `nao_lidos`; o cabeçalho `consulta`, com `status` e `lacunas`; as `tentativas_injecao`
 consolidadas; o escopo desta execução (tipo, subdiretório, base, lista de arquivos); o relatório
 anterior escolhido na Etapa 0, com JSON, escopo e versão do plugin dele, ou o motivo de não
@@ -341,13 +367,15 @@ redator.
 
 ### Encerramento
 
-1. **Segredo sem máscara:** se a conferência apontou `sem máscara` no relatório ou no JSON — ou
-   se ela não rodou —, procure com Grep, nos dois arquivos, os formatos de segredo —
+1. **Segredo sem máscara:** se a conferência apontou `sem máscara` no relatório, no JSON ou num
+   arquivo de `.trabalho/exec-<N>/` — ou se ela não rodou —, procure com Grep, nos dois arquivos
+   do relatório e em cada arquivo de trabalho que os recibos citaram ou a conferência apontou
+   (pelo caminho do arquivo), os formatos de segredo —
    `AKIA[0-9A-Z]{16}`, `ASIA[0-9A-Z]{16}`, `gh[pousr]_[A-Za-z0-9]{36}`, `github_pat_`, `glpat-`,
    `xox[baprs]-`, `sk_live_[A-Za-z0-9]{16}`, `sk-ant-`, `AIza[0-9A-Za-z_-]{35}`,
    `-----BEGIN [A-Z ]*PRIVATE KEY-----` seguido de conteúdo, URL com `usuário:senha@`. Achou:
-   substitua pela máscara com `Edit`, nos arquivos do relatório, avise o usuário e rode a
-   conferência de novo, com os mesmos argumentos.
+   substitua pela máscara com `Edit`, nos arquivos do relatório e nos de trabalho, avise o
+   usuário e rode a conferência de novo, com os mesmos argumentos.
 2. **Ao usuário**, reporte apenas: o caminho do relatório e do JSON; a contagem por severidade;
    os achados Críticos em uma linha cada; o resultado da comparação, quando houve (quantos
    novos, persistentes, reincidentes, reabertos, corrigidos e não reencontrados); **o resultado
