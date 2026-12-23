@@ -5,11 +5,22 @@
 - **Plugin não distribui regra de permissão.** O `settings.json` na raiz de um plugin aceita só
   as chaves `agent` e `subagentStatusLine`. As regras abaixo são para colar no seu
   `~/.claude/settings.json` ou no `.claude/settings.json` de um projeto seu.
-- **Quem restringe de verdade os subagentes é o campo `tools` de cada agente.** Oito agentes só
-  têm `Read`, `Grep` e `Glob`; o `redator-relatorio` tem também `Write`, limitado por instrução a
-  `security-audit/`. **Nenhum subagente tem `Bash`**: os scripts (`inventario.py`,
-  `conferir_relatorio.py`, `sca_scan.py`, `local_lookup.py`) rodam só pelo orquestrador.
-  `permissionMode` em agente de plugin é ignorado pelo Claude Code, por isso não é usado.
+- **Quem restringe de verdade os subagentes é o campo `tools` de cada agente.** Seis agentes — o
+  mapeador e os cinco caçadores, que são os que leem o código auditado em busca de falha — só
+  têm `Read`, `Grep` e `Glob`. Três têm também `Write`: o `validador-falsos-positivos` e o
+  `avaliador-severidade` (desde a 1.3.1), para gravar a própria lista em
+  `security-audit/.trabalho/exec-<N>/`, e o `redator-relatorio`, para o relatório e o JSON em
+  `security-audit/`. **Esse limite de pasta é por instrução, não por ferramenta**: o `Write` em
+  si alcança qualquer arquivo que a sessão possa gravar. Quem quiser a garantia fora do modelo
+  roda a auditoria com o projeto versionado e confere `git status` no fim: como
+  `security-audit/` se ignora no git, não pode aparecer nenhuma mudança. **Nenhum subagente tem
+  `Bash` nem `Edit`**: os scripts (`inventario.py`, `conferir_relatorio.py`,
+  `sca_scan.py`, `local_lookup.py`) rodam só pelo orquestrador. `permissionMode` em agente de
+  plugin é ignorado pelo Claude Code, por isso não é usado.
+- **Os arquivos de `security-audit/.trabalho/` têm o mesmo sigilo do relatório**: trazem
+  arquivo, linha e caminho de exploração de cada falha. A pasta `security-audit/` se ignora no
+  git (`.gitignore` com `*`), e cada execução grava numa subpasta `exec-<N>` nova; apagar as
+  antigas é decisão sua.
 - **`conferir_relatorio.py` escreve, e só em dois arquivos:** o relatório em Markdown e o JSON
   ao lado dele, dentro de `<projeto>/security-audit/`. Ele recusa relatório fora dessa pasta e
   link simbólico, lê os arquivos do projeto sem executar nada e não usa rede.

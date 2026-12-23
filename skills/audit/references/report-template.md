@@ -121,11 +121,16 @@ Apêndice A.>
 1. **Desvio (maior severidade: X)** — pelo menos um achado validado vem de uma categoria que
    alimenta a linha.
 2. **Não avaliado — <motivo>** — nenhuma categoria alimenta a linha, ou alguma que alimenta está
-   `nao_verificada`, ou o domínio correspondente não rodou.
+   `nao_verificada`, ou o domínio correspondente não rodou. **Nas duas linhas de log**
+   (`SP 800-53 Rev. 5 — AU` e `SP 800-92`), também quando a CRYPTO·11 está `sem_superficie`: o
+   projeto não grava log, e a ausência de registro de eventos de segurança (AU-2) não é caçada
+   nesta versão. O estado, nesse caso, é este texto:
+   `Não avaliado — o projeto não grava log; ausência de registro de eventos (AU-2) não é caçada`.
 3. **Não aplicável — superfície ausente: <qual>** — todas as categorias que alimentam a linha
-   estão `sem_superficie`. Ausência de log de segurança **não** é superfície ausente: é o que a
-   linha de AU avalia.
-4. **Sem desvio no escopo analisado** — nos demais casos.
+   estão `sem_superficie`. Nunca nas duas linhas de log: log ausente não é superfície ausente, é
+   o desvio que o AU-2 descreve, e cai na regra 2.
+4. **Sem desvio no escopo analisado** — nos demais casos. Nas linhas de log, só quando o projeto
+   grava log e as categorias de log foram verificadas sem achado.
 
 Nunca use "Conforme", "Parcial" nem "Não conforme".
 
@@ -266,7 +271,12 @@ resultado esperado, e o teste automatizado a adicionar>
 2. **Código atual vem do arquivo em disco**, não da transcrição recebida: leia `arquivo:linha` e
    copie as linhas, mascarando segredo. A cerca de código usa mais crases que a maior sequência
    de crases dentro do trecho, para que um trecho com três crases não abra seções falsas no
-   relatório.
+   relatório. A conferência automática procura **cada linha** do campo no arquivo, e o formato
+   que ela aceita é só este: a linha como está no arquivo (espaços à parte); a linha com o valor
+   do segredo trocado pela máscara; uma linha só de reticências (`...`, ou as reticências no
+   comentário da linguagem, como `// ...` e `# ...`) no lugar de linhas puladas; e a linha longa
+   cortada com `…` no fim, mantidos pelo menos os 20 primeiros caracteres. Nada mais entra na
+   cerca: nem comentário seu, nem linha reescrita, nem número de linha.
 3. **Achado sem fluxo de dado** (configuração, constante, ausência de controle): o *Caminho de
    exploração* descreve como um atacante alcança o efeito — quem acessa a imagem, o endpoint ou
    o token — em vez de fonte e sink de dado.

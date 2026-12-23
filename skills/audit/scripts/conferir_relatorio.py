@@ -19,7 +19,8 @@ Roda depois que o redator gravou o relatório e o JSON ao lado. Sem modelo nenhu
 - severidade: a justificativa foi gravada e a severidade final cabe no que a rubrica permite;
 - painel: todas as linhas do gabarito estão no relatório e no JSON, com o mesmo estado nos dois,
   e o estado de cada uma é compatível com os achados e a cobertura;
-- segredo: nenhum valor com formato de credencial ficou sem máscara nos dois arquivos.
+- segredo: nenhum valor com formato de credencial ficou sem máscara nos dois arquivos nem nas
+  listas de trabalho que os agentes gravaram em security-audit/.trabalho/exec-<N>/.
 
 E calcula a comparação com a execução anterior. A identidade de um achado é o arquivo, a categoria
 e a âncora — o hash da linha apontada, sem número de linha, de modo que código deslocado continua
@@ -60,6 +61,9 @@ STATUS_CONSULTA = ("ok", "parcial", "nada_avaliado", "nada_encontrado", "falhou"
 CONSULTA_QUE_ACHOU_ARQUIVO = ("ok", "parcial", "nada_avaliado")
 ESTADOS_DO_PAINEL = ("Desvio", "Não avaliado", "Não aplicável", "Sem desvio")
 PUBLICACOES_DO_PAINEL = ("SP 800-63B", "FIPS", "SP 800-190", "SP 800-92")
+# Linhas do painel em que a superfície ausente é o projeto não gravar log: a ausência de registro
+# de eventos de segurança (AU-2) não é caçada, então o estado não pode negar desvio.
+LINHAS_DE_LOG = (("sp80053", "AU"), ("outras", "SP 800-92"))
 # As linhas do painel, como na primeira coluna do gabarito (o teste de contrato compara as duas).
 # Linha que falta é linha que ninguém lê: o painel só vale inteiro.
 LINHAS_DO_PAINEL = tuple(
@@ -134,6 +138,9 @@ _ENV_DE_DOCKERFILE = re.compile(r"^((?:ENV|ARG)\s+[^\s=]+)\s")
 _CHAVE_COM_CONTEUDO = re.compile(r"PRIVATE KEY-----(?:\\r|\\n|\s)*[A-Za-z0-9+/=]{40,}")
 _SO_CONTEUDO_DE_CHAVE = re.compile(r"^\s*[A-Za-z0-9+/=]{40,}\s*$")
 _DATA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_ITEM_DE_PRECONDICAO = re.compile(r"^pré-condição\s*:\s*(.*)$", re.IGNORECASE)
+_SEM_PRECONDICAO = re.compile(r"^nenhuma?\b", re.IGNORECASE)  # também "nenhuma (salvo ...)": a ressalva não é condição
+_E_LOGIN = re.compile(r"^é login\b", re.IGNORECASE)
 
 MARCA_COMPARATIVO = "nist:comparativo"
 MARCA_CONFERENCIA = "nist:conferencia"
@@ -748,11 +755,19 @@ def _conferir_origem(a, r):
                       % (origem, SEVERIDADE_POR_ORIGEM[origem], a["severidade"]))
 
 
+def _motivo_da_precondicao(a):
+    """O que vem depois de `Pré-condição:` em `regras_aplicadas`; None quando o item não existe."""
+    itens = (_ITEM_DE_PRECONDICAO.match(normalizar(str(regra))) for regra in lista(a["regras_aplicadas"]))
+    return next((item.group(1) for item in itens if item), None)
+
+
 def conferir_severidade(achados, r):
     """A justificativa do avaliador tem de estar gravada, e a severidade final tem de caber no
     intervalo que a rubrica permite a partir da base e dos campos de desempate. O teto é a base,
     menos um nível se provável; o piso desconta tudo o que poderia descer — o login só nas
-    categorias em que a Regra 3 se aplica."""
+    categorias em que a Regra 3 se aplica. A pré-condição desce um nível, só em achado confirmado e
+    sem passar de Média para baixo; como descer é obrigatório, ela baixa também o teto. Só não
+    desce a que é login, e o campo é texto livre: quem diz isso é o item `Pré-condição:`."""
     for a in achados:
         final = NIVEL.get(a.get("severidade"))
         if final is None:
@@ -774,17 +789,26 @@ def conferir_severidade(achados, r):
             continue
         provavel = 1 if str(a.get("veredito", "")).lower().startswith("prov") else 0
         login = 1 if a["autenticado"] == "sim" and a["codigo"] not in SEM_DESCONTO_DE_LOGIN else 0
-        piso = base - provavel - (2 if a["artefato_teste"] == "sim" else 0) - login
-        if str(a["precondicoes"]).strip().lower().rstrip(".") not in ("nenhuma", "nenhum"):
-            piso = min(piso - 1, NIVEL["Média"])  # desce um nível, ou enquadra na linha Média
+        piso, teto = base - provavel - (2 if a["artefato_teste"] == "sim" else 0) - login, base - provavel
+        tem_precondicao = not _SEM_PRECONDICAO.match(str(a["precondicoes"]).strip())
+        motivo = _motivo_da_precondicao(a) if tem_precondicao else None
+        if tem_precondicao and motivo is None:
+            r.divergencia(a["id"], "há pré-condição, mas `regras_aplicadas` não traz o item `Pré-condição:` com o "
+                                   "efeito ou o motivo de não descer")
+        desce = tem_precondicao and not provavel and not _E_LOGIN.match(motivo or "")
+        if desce and piso > NIVEL["Média"]:
+            piso -= 1  # a incerteza do provável já desceu pela Regra 1: não conta duas vezes
+        if desce and motivo is not None and teto > NIVEL["Média"]:
+            teto -= 1  # sem o item não dá para saber se era login: a falta dele já foi acusada
         minimo_kev = NIVEL["Alta"] if a.get("kev") else NIVEL["Baixa"]
-        piso, teto = max(piso, minimo_kev), max(base - provavel, minimo_kev)
+        piso, teto = max(piso, minimo_kev), max(teto, minimo_kev)
         if not piso <= final <= teto:
             r.divergencia(a["id"], "severidade %s fora do intervalo que a rubrica permite (de %s a %s) para base %s, "
-                                   "veredito %s, artefato_teste %s, autenticado %s%s" % (
+                                   "veredito %s, artefato_teste %s, autenticado %s%s%s" % (
                                        a["severidade"], SEVERIDADES[piso - 1], SEVERIDADES[teto - 1],
                                        SEVERIDADES[base - 1], uma_linha(a.get("veredito"), 20),
                                        uma_linha(a["artefato_teste"], 20), uma_linha(a["autenticado"], 20),
+                                       ", com pré-condição que não é login" if desce else "",
                                        " e CVE no KEV" if a.get("kev") else ""))
 
 
@@ -848,7 +872,8 @@ def conferir_linhas_do_painel(do_json, do_markdown, r):
 def conferir_painel(dados, achados, cobertura, tabela, linhas, r):
     """O painel inteiro, nos dois arquivos, e de cada estado só o que dá para afirmar sem
     interpretar: linha que nega desvio havendo achado, desvio sem achado ou com a severidade
-    errada, e "sem desvio" ou "não aplicável" sobre categoria que não foi verificada."""
+    errada, "sem desvio" ou "não aplicável" sobre categoria que não foi verificada, e linha de log
+    que nega desvio num projeto que não grava log."""
     if not isinstance(dados.get("painel"), list):
         r.divergencia("painel", "o JSON não traz `painel`")
         return
@@ -887,6 +912,10 @@ def conferir_painel(dados, achados, cobertura, tabela, linhas, r):
             r.divergencia(onde, "declara `%s`, mas há achado em categoria que alimenta a linha" % tipo)
         elif tipo != "Não avaliado" and not sempre | condicionais:
             r.divergencia(onde, "declara `%s`, mas nenhuma categoria alimenta a linha" % tipo)
+        elif tipo != "Não avaliado" and identidade in LINHAS_DE_LOG and status \
+                and all(s == "sem_superficie" for s in status):
+            r.divergencia(onde, "declara `%s`, mas o projeto não grava log e a ausência de registro de eventos de "
+                                "segurança (AU-2) não é caçada: o estado é `Não avaliado`" % tipo)
         elif tipo == "Sem desvio" and "nao_verificada" in status:
             r.divergencia(onde, "declara `Sem desvio`, mas há categoria da linha não verificada")
         elif tipo == "Não aplicável" and any(s != "sem_superficie" for s in status):
@@ -912,6 +941,31 @@ def conferir_segredos(nome, linhas, com_linha, r):
             r.aviso(onde, "%s sem máscara (%s)" % (achado["tipo"], achado["exemplo"]))
         else:
             r.divergencia(onde, "%s sem máscara: troque pelo tipo e pelo comprimento" % achado["tipo"])
+
+
+def conferir_segredos_do_trabalho(pasta_do_relatorio, r):
+    """As listas que o validador e o avaliador gravam em .trabalho/exec-<N>/ ficam em disco depois
+    da auditoria: valor sem máscara ali é o mesmo vazamento que no relatório. Só lê."""
+    trabalho = os.path.join(pasta_do_relatorio, ".trabalho")
+    if not os.path.isdir(trabalho):
+        return
+    for execucao in sorted(nome for nome in os.listdir(trabalho) if nome.startswith("exec-")):
+        pasta = os.path.join(trabalho, execucao)
+        if not os.path.isdir(pasta):
+            continue
+        for nome in sorted(os.listdir(pasta)):
+            caminho = os.path.join(pasta, nome)
+            if not os.path.isfile(caminho):
+                continue
+            onde = ".trabalho/%s/%s" % (execucao, nome)
+            try:
+                with open(caminho, encoding="utf-8", errors="replace") as fh:
+                    linhas = fh.read().split("\n")
+            except OSError as erro:
+                r.aviso(onde, "arquivo de trabalho não pôde ser lido (%s): não foi conferido quanto a segredo"
+                        % type(erro).__name__)
+                continue
+            conferir_segredos(onde, linhas, True, r)
 
 
 # ---------------------------------------------------------------- comparação entre execuções
@@ -1322,6 +1376,7 @@ def conferir(raiz, relatorio, anterior=None, caminho_inventario=None):
     conferir_segredos(os.path.basename(relatorio), linhas, True, r)
     conferir_segredos(os.path.basename(caminho_json), json.dumps(dados, ensure_ascii=False, indent=1).split("\n"),
                       False, r)
+    conferir_segredos_do_trabalho(os.path.dirname(relatorio), r)
     gravar_conferencia(linhas, cabecalho, comparativo_avulso, r)
     dados["conferencia"] = {"executada": True, "divergencias": r.divergencias, "avisos": r.avisos}
     gravar(relatorio, "\n".join(linhas))
